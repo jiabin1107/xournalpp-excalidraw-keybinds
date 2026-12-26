@@ -1,9 +1,14 @@
 -- ExcalidrawKeys for Xournal++ 1.3.x
--- Excalidraw-style keyboard shortcuts, built on the registerUi/uiAction API
+-- Excalidraw-style keyboard shortcuts, built on the uiAction API
 -- from AdityaDotEnv/xournalpp-excalidraw-keybinds (MIT).
+--
+-- The Plugin menu only shows one entry (the shortcut help). All other
+-- shortcuts are registered as GtkApplication actions with accelerators, so
+-- they stay out of the menu. If LuaGObject is unavailable, registration falls
+-- back to app.registerUi so the shortcuts still work.
 
 local M = {}
-local handReturn = nil -- snapshot saved before entering Hand, used by H / Space logic
+local handReturn = nil -- snapshot saved before entering Hand, used by H
 
 -- Drawing-type actions (legacy ACTION_* names are mapped by
 -- ActionBackwardCompatibilityLayer in Xournal++ 1.3.8).
@@ -195,17 +200,6 @@ function toolHand()
     end
 end
 
--- Space: Excalidraw-like "press Space for Hand". Xournal++ plugins cannot see
--- key-release events, so this enters Hand one way; release does not restore.
--- Press H (or V / any tool key) to come back.
-function spaceHand()
-    if isHandTool() then
-        return
-    end
-    handReturn = snapshotTool()
-    doAction("ACTION_TOOL_HAND")
-end
-
 -- ===== Edit / view callbacks =====
 
 function editSelectAll()
@@ -239,7 +233,6 @@ function excalidrawKeysHelp()
         "  9        插入图片",
         "  E / 0    橡皮擦（整笔删除）",
         "  H        抓手（再按一次返回原工具）",
-        "  Space    进入抓手（Xournal++ 无法监听松开，按 H/V 等返回）",
         "  K        激光笔",
         "",
         "编辑与视图:",
@@ -277,39 +270,108 @@ local function registerKey(accelerator, menuLabel, callbackName)
     end
 end
 
+-- Shortcuts registered as application actions (not menu items):
+-- actionName, callback, accelerator(s), fallback menu label.
+-- Space is intentionally absent: Xournal++'s canvas consumes Space to scroll
+-- before plugin accelerators can run, so the binding was removed.
+local SHORTCUTS = {
+    { "select", "toolSelect", { "v", "1" }, "选择 Select (V / 1)" },
+    { "rect", "toolRect", { "r", "2" }, "矩形 Rectangle (R / 2)" },
+    { "recognizer", "toolRecognizer", { "d", "3" }, "图形识别 (D / 3)" },
+    { "ellipse", "toolEllipse", { "o", "4" }, "椭圆 Ellipse (O / 4)" },
+    { "arrow", "toolArrow", { "a", "5" }, "箭头 Arrow (A / 5)" },
+    { "line", "toolLine", { "l", "6" }, "直线 Line (L / 6)" },
+    { "pen", "toolPen", { "p", "7" }, "画笔 Freedraw (P / 7)" },
+    { "text", "toolText", { "t", "8" }, "文字 Text (T / 8)" },
+    { "image", "toolImage", { "9" }, "插入图片 Image (9)" },
+    { "eraser", "toolEraser", { "e", "0" }, "橡皮擦 Eraser (E / 0)" },
+    { "hand", "toolHand", { "h" }, "抓手 Hand (H，再按返回)" },
+    { "laser", "toolLaser", { "k" }, "激光笔 Laser (K)" },
+    { "select-all", "editSelectAll", { "<Ctrl>a" }, "全选 Select All (Ctrl+A)" },
+    { "delete", "editDelete", { "Delete", "BackSpace" }, "删除 Delete (Delete / BackSpace)" },
+    { "zoom-100", "zoomReset", { "<Ctrl>0" }, "缩放 100% (Ctrl+0)" },
+}
+
+local function callCallback(callbackName)
+    local fn = _G[callbackName]
+    if type(fn) == "function" then
+        local ok, err = pcall(fn)
+        if not ok then
+            M._lastError = tostring(err)
+        end
+    end
+end
+
+-- Register a shortcut with app.registerUi (adds a menu item; fallback path).
+local function registerKeyFallback(accelerator, label, callbackName)
+    registerKey(accelerator, "ExcalidrawKeys: " .. label, callbackName)
+end
+
+-- Try to register every shortcut as an application action with accelerators.
+-- Returns true when all shortcuts were handled this way.
+local function registerShortcutsWithoutMenu()
+    local okLgi, lgi = pcall(require, "LuaGObject")
+    if not okLgi or type(lgi) ~= "table" then
+        M._lastError = "LuaGObject unavailable: " .. tostring(lgi)
+        return false
+    end
+    local okGio, Gio = pcall(lgi.require, "Gio", "2.0")
+    local okGtk, Gtk = pcall(lgi.require, "Gtk", "3.0")
+    if not (okGio and okGtk and Gio and Gtk) then
+        M._lastError = "LuaGObject typelibs unavailable"
+        return false
+    end
+    local okApp, gapp = pcall(function()
+        return Gio.Application.get_default()
+    end)
+    if not okApp or not gapp then
+        M._lastError = "GtkApplication not available"
+        return false
+    end
+
+    local added = {}
+    for _, def in ipairs(SHORTCUTS) do
+        local actionId = "excalidraw-" .. def[1]
+        local callbackName = def[2]
+        local accels = def[3]
+        local ok = pcall(function()
+            local action = Gio.SimpleAction.new(actionId, nil)
+            action.on_activate:connect(function()
+                callCallback(callbackName)
+            end, nil, false)
+            gapp:add_action(action)
+            added[actionId] = action
+            Gtk.Application.set_accels_for_action(gapp, "app." .. actionId, accels)
+        end)
+        if not ok then
+            -- Roll back every action added in this attempt so the caller can
+            -- use the regular registerUi fallback without duplicating keys.
+            for id, _ in pairs(added) do
+                pcall(function()
+                    gapp:remove_action(id)
+                    Gtk.Application.set_accels_for_action(gapp, "app." .. id, {})
+                end)
+            end
+            M._lastError = "failed to register action: " .. actionId
+            return false
+        end
+    end
+    M._actions = added
+    return true
+end
+
 function initUi()
-    -- Tool shortcuts (letters)
-    registerKey("v", "ExcalidrawKeys: 选择 Select (V)", "toolSelect")
-    registerKey("r", "ExcalidrawKeys: 矩形 Rectangle (R)", "toolRect")
-    registerKey("d", "ExcalidrawKeys: 图形识别 Shape Recognizer (D，替代菱形)", "toolRecognizer")
-    registerKey("o", "ExcalidrawKeys: 椭圆 Ellipse (O)", "toolEllipse")
-    registerKey("a", "ExcalidrawKeys: 箭头 Arrow (A)", "toolArrow")
-    registerKey("l", "ExcalidrawKeys: 直线 Line (L)", "toolLine")
-    registerKey("p", "ExcalidrawKeys: 画笔 Freedraw (P)", "toolPen")
-    registerKey("t", "ExcalidrawKeys: 文字 Text (T)", "toolText")
-    registerKey("e", "ExcalidrawKeys: 橡皮擦 Eraser (E)", "toolEraser")
-    registerKey("h", "ExcalidrawKeys: 抓手 Hand (H，再按返回)", "toolHand")
-    registerKey("k", "ExcalidrawKeys: 激光笔 Laser (K)", "toolLaser")
-    registerKey("space", "ExcalidrawKeys: 抓手 Hand (Space)", "spaceHand")
+    -- Only visible menu entry: shortcut help.
+    registerKey("<Ctrl><Alt>k", "ExcalidrawKeys 快捷键说明 (Ctrl+Alt+K)", "excalidrawKeysHelp")
 
-    -- Number row aliases
-    registerKey("1", "ExcalidrawKeys: 选择 Select (1)", "toolSelect")
-    registerKey("2", "ExcalidrawKeys: 矩形 Rectangle (2)", "toolRect")
-    registerKey("3", "ExcalidrawKeys: 图形识别 Shape Recognizer (3)", "toolRecognizer")
-    registerKey("4", "ExcalidrawKeys: 椭圆 Ellipse (4)", "toolEllipse")
-    registerKey("5", "ExcalidrawKeys: 箭头 Arrow (5)", "toolArrow")
-    registerKey("6", "ExcalidrawKeys: 直线 Line (6)", "toolLine")
-    registerKey("7", "ExcalidrawKeys: 画笔 Freedraw (7)", "toolPen")
-    registerKey("8", "ExcalidrawKeys: 文字 Text (8)", "toolText")
-    registerKey("9", "ExcalidrawKeys: 插入图片 Image (9)", "toolImage")
-    registerKey("0", "ExcalidrawKeys: 橡皮擦 Eraser (0)", "toolEraser")
-
-    -- Edit / zoom
-    registerKey("<Ctrl>a", "ExcalidrawKeys: 全选 Select All (Ctrl+A)", "editSelectAll")
-    registerKey("Delete", "ExcalidrawKeys: 删除 Delete (Delete)", "editDelete")
-    registerKey("BackSpace", "ExcalidrawKeys: 删除 Delete (BackSpace)", "editDelete")
-    registerKey("<Ctrl>0", "ExcalidrawKeys: 缩放 100% (Ctrl+0)", "zoomReset")
-
-    -- Help
-    registerKey("<Ctrl><Alt>k", "ExcalidrawKeys: 快捷键说明 / Help (Ctrl+Alt+K)", "excalidrawKeysHelp")
+    if not registerShortcutsWithoutMenu() then
+        -- Fallback for older/incompatible environments: regular registerUi
+        -- entries (works the same but adds one menu item per shortcut).
+        M._usedFallback = true
+        for _, def in ipairs(SHORTCUTS) do
+            for _, accel in ipairs(def[3]) do
+                registerKeyFallback(accel, def[4], def[2])
+            end
+        end
+    end
 end

@@ -24,7 +24,6 @@
 | `9` | 插入图片 | 图片工具（点击画布后选择图片） |
 | `E` / `0` | 橡皮擦（整笔删除） | 橡皮擦工具 + Delete Stroke 模式 |
 | `H` | 抓手（再按一次回到原工具） | 手形工具，会记住进入前的工具及图形子模式 |
-| `Space` | 进入抓手 | 手形工具（见下方「与 Excalidraw 的差异」） |
 | `K` | 激光笔 | 激光笔（画笔） |
 
 ### 编辑与视图
@@ -43,10 +42,8 @@
 ## 与 Excalidraw 的差异（受 Xournal++ 能力限制）
 
 - **菱形 D / 3**：Xournal++ 没有菱形工具，这里映射为「图形识别 Shape Recognizer」，作为最接近的智能形状工具。
-- **空格抓手**：插件 API 只能注册快捷键按下事件，拿不到键盘松开事件，所以无法做到「按住空格拖动、松开自动回到原工具」。当前行为：
-  - 按一下 `Space` 进入抓手，松手后仍停在抓手；
-  - 按 `H` 可回到进入抓手前的工具（例如之前在用矩形，会恢复成矩形）；
-  - 也可以直接按 `V` / `R` / `P` 等目标工具键退出抓手。
+- **空格不绑定**：Xournal++ 画布会先消费 `Space` 并执行原生滚动翻页，插件加速键无法抢在它前面；因此本插件不注册空格，空格保持 Xournal++ 原生行为。
+- **菜单精简**：除快捷键说明外，所有快捷键都注册为 GtkApplication 动作与加速键，不会在「插件」菜单里生成一长串条目；菜单中只保留一项「ExcalidrawKeys 快捷键说明 (Ctrl+Alt+K)」。
 - **没有实现**：Excalidraw 的 Frame（`F`）、锁定（`Q`）、编组（`Ctrl+G`）、复制副本（`Ctrl+D`）、水平/垂直翻转、`Shift+1` 缩放适应窗口、链接（`Ctrl+K`）等——Xournal++ 没有对应动作或插件接口。
 - **文字输入**：在 Xournal++ 的文字编辑框、搜索框等输入焦点中，按键由输入控件优先处理，不会触发工具切换。
 - **橡皮擦**：`E` 会把橡皮擦切换为「整笔删除」模式，并选中橡皮擦工具，更接近 Excalidraw 的整元素擦除。
@@ -58,7 +55,7 @@
    - 安装级：`C:\Program Files\Xournal++\share\xournalpp\plugins\`（需要管理员权限）。
 2. 完全关闭并重新启动 Xournal++。
 3. 在「插件 → 插件管理器」中确认启用 `ExcalidrawKeys`。
-4. 在「插件」菜单里可以看到 `ExcalidrawKeys: ...` 菜单项，或直接按快捷键测试。
+4. 在「插件」菜单里只会看到一项 `ExcalidrawKeys 快捷键说明 (Ctrl+Alt+K)`，点击或按 `Ctrl+Alt+K` 打开快捷键说明；其他键直接按即可。
 
 > 修改 `main.lua` 后需要**完全重启** Xournal++ 才会重新加载。
 
@@ -66,7 +63,8 @@
 
 编辑 `ExcalidrawKeys/main.lua`：
 
-- 键位与菜单项在 `initUi()` 中通过 `app.registerUi({menu=..., callback=..., accelerator=...})` 注册；
+- 键位集中在 `initUi()` 中的 `SHORTCUTS` 表里定义：每个条目的动作名、回调名、加速键与回退菜单标签；
+- 默认通过 LuaGObject 把快捷键注册成 `Gtk.Application` 动作 + 加速键（`app.excalidraw-*`），不会生成菜单项；若当前环境无法使用 LuaGObject，则自动回退为 `app.registerUi` 菜单项注册，保证快捷键仍可用；
 - 每个回调（如 `toolRect`）内部调用 `app.uiAction({action="ACTION_..."})` 或辅助函数 `choosePenShape` / `chooseTool` 切换工具；
 - 所有 `ACTION_*` 名称均来自 Xournal++ 1.3.8 的 `ActionBackwardCompatibilityLayer`。
 
