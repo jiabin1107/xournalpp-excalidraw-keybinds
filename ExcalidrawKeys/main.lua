@@ -360,6 +360,146 @@ local function registerShortcutsWithoutMenu()
     return true
 end
 
+-- ===== View key interceptor =====
+--
+-- XournalView::onKeyPressEvent() consumes plain h / j / k / l (panning),
+-- digits 0-9 (color switching) and Space before GtkApplication shortcuts
+-- ever see them. To make H (and K / L / 0-9) work on the canvas, attach a
+-- capture-phase GtkEventControllerKey to the main window: it runs before
+-- the canvas handler, invokes the plugin callback itself and stops the
+-- event. Keys are only intercepted while the GtkXournal canvas is focused
+-- and no Ctrl / Alt / Super modifier is held, so typing and native
+-- shortcuts stay untouched.
+
+local VIEW_KEY_CALLBACKS = {
+    ["h"] = "toolHand", ["H"] = "toolHand",
+    ["k"] = "toolLaser", ["K"] = "toolLaser",
+    ["l"] = "toolLine", ["L"] = "toolLine",
+    ["0"] = "toolEraser",
+    ["1"] = "toolSelect",
+    ["2"] = "toolRect",
+    ["3"] = "toolRecognizer",
+    ["4"] = "toolEllipse",
+    ["5"] = "toolArrow",
+    ["6"] = "toolLine",
+    ["7"] = "toolPen",
+    ["8"] = "toolText",
+    ["9"] = "toolImage",
+}
+
+local function hasBlockingModifier(state)
+    if state == nil then
+        return false
+    end
+    if type(state) ~= "table" then
+        -- Number bitmask fallback (GdkModifierType): allow only Shift (1).
+        return (state & ~1) ~= 0
+    end
+    if state.CONTROL_MASK or state.ALT_MASK or state.MOD1_MASK or state.SUPER_MASK
+        or state.MOD4_MASK or state.META_MASK or state[1] then
+        return true
+    end
+    return false
+end
+
+local function isCanvasFocused(win)
+    local ok, focus = pcall(function()
+        return win:get_focus()
+    end)
+    if not ok or not focus then
+        return false
+    end
+    return tostring(focus):find("GtkXournal", 1, true) ~= nil
+end
+
+local function installViewKeyInterceptor()
+    if M._interceptorStarted then
+        return
+    end
+    M._interceptorStarted = true
+    local okLgi, lgi = pcall(require, "LuaGObject")
+    if not okLgi or type(lgi) ~= "table" then
+        return
+    end
+    local okGio, Gio = pcall(lgi.require, "Gio", "2.0")
+    local okGtk, Gtk = pcall(lgi.require, "Gtk", "3.0")
+    local okGl, GLib = pcall(lgi.require, "GLib", "2.0")
+    if not (okGio and okGtk and okGl and Gio and Gtk and GLib) then
+        return
+    end
+    local okApp, gapp = pcall(function()
+        return Gio.Application.get_default()
+    end)
+    if not okApp or not gapp then
+        return
+    end
+    local okCtrlT, hasCtrl = pcall(function()
+        return Gtk.EventControllerKey ~= nil and Gtk.PropagationPhase ~= nil
+    end)
+    if not okCtrlT or not hasCtrl then
+        return
+    end
+
+    local attempts = 0
+    local function poll()
+        attempts = attempts + 1
+        local ok, wins = pcall(function()
+            return gapp:get_windows()
+        end)
+        local win = ok and type(wins) == "table" and wins[1] or nil
+        if not win then
+            return attempts < 100 -- poll for up to ~20 s
+        end
+        local okAttach, errAttach = pcall(function()
+            local ctrl = Gtk.EventControllerKey.new(win)
+            ctrl:set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+            ctrl.on_key_pressed:connect(function(...)
+                local a, b, c, d = ...
+                local keyval, state
+                if type(a) == "number" then
+                    keyval, state = a, c
+                else
+                    keyval, state = b, d
+                end
+                if type(keyval) ~= "number" then
+                    return false
+                end
+                local char
+                if keyval >= 32 and keyval <= 126 then
+                    char = string.char(keyval)
+                end
+                local callbackName = char and VIEW_KEY_CALLBACKS[char]
+                if not callbackName then
+                    return false
+                end
+                if hasBlockingModifier(state) then
+                    return false
+                end
+                if not isCanvasFocused(win) then
+                    return false
+                end
+                callCallback(callbackName)
+                return true
+            end, nil, false)
+            M._keyController = ctrl
+            M._mainWindow = win
+        end)
+        if not okAttach then
+            M._lastError = "key interceptor: " .. tostring(errAttach)
+        end
+        return false
+    end
+
+    GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, function()
+        local ok, cont = pcall(poll)
+        if not ok then
+            M._lastError = "key interceptor poll: " .. tostring(cont)
+            return false
+        end
+        return cont == true
+    end)
+end
+
 function initUi()
     -- Only visible menu entry: shortcut help.
     registerKey("<Ctrl><Alt>k", "ExcalidrawKeys 快捷键说明 (Ctrl+Alt+K)", "excalidrawKeysHelp")
@@ -374,4 +514,6 @@ function initUi()
             end
         end
     end
+
+    installViewKeyInterceptor()
 end

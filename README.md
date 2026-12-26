@@ -42,7 +42,8 @@
 ## 与 Excalidraw 的差异（受 Xournal++ 能力限制）
 
 - **菱形 D / 3**：Xournal++ 没有菱形工具，这里映射为「图形识别 Shape Recognizer」，作为最接近的智能形状工具。
-- **空格不绑定**：Xournal++ 画布会先消费 `Space` 并执行原生滚动翻页，插件加速键无法抢在它前面；因此本插件不注册空格，空格保持 Xournal++ 原生行为。
+- **空格不绑定**：Xournal++ 画布会先消费 `Space` 并执行原生滚动翻页；因此本插件不注册空格，空格保持 Xournal++ 原生行为。
+- **`H` / `K` / `L` / 数字键的拦截**：Xournal++ 画布自带的按键处理会消费 `h`/`j`/`k`/`l`（平移画布）和 `0-9`（切换颜色），普通全局加速键抢不到。本插件在主窗口挂载捕获阶段（CAPTURE）的 `GtkEventControllerKey`：仅当画布获得焦点且没有按住 `Ctrl`/`Alt`/`Win` 时，先于画布处理这些键并直接调用工具回调，同时拦截事件，因此 `H` 抓手、`K` 激光笔、`L` 直线与 `0-9`/`1-9` 数字工具键都能正常工作（`Shift+H/K/L` 也可用）。
 - **菜单精简**：除快捷键说明外，所有快捷键都注册为 GtkApplication 动作与加速键，不会在「插件」菜单里生成一长串条目；菜单中只保留一项「ExcalidrawKeys 快捷键说明 (Ctrl+Alt+K)」。
 - **没有实现**：Excalidraw 的 Frame（`F`）、锁定（`Q`）、编组（`Ctrl+G`）、复制副本（`Ctrl+D`）、水平/垂直翻转、`Shift+1` 缩放适应窗口、链接（`Ctrl+K`）等——Xournal++ 没有对应动作或插件接口。
 - **文字输入**：在 Xournal++ 的文字编辑框、搜索框等输入焦点中，按键由输入控件优先处理，不会触发工具切换。
@@ -64,6 +65,7 @@
 编辑 `ExcalidrawKeys/main.lua`：
 
 - 键位集中在 `initUi()` 中的 `SHORTCUTS` 表里定义：每个条目的动作名、回调名、加速键与回退菜单标签；
+- 会被画布原生消费的键（`H`/`K`/`L`/`0-9`）另在 `VIEW_KEY_CALLBACKS` 表中映射到同一个工具回调，由捕获阶段控制器触发；
 - 默认通过 LuaGObject 把快捷键注册成 `Gtk.Application` 动作 + 加速键（`app.excalidraw-*`），不会生成菜单项；若当前环境无法使用 LuaGObject，则自动回退为 `app.registerUi` 菜单项注册，保证快捷键仍可用；
 - 每个回调（如 `toolRect`）内部调用 `app.uiAction({action="ACTION_..."})` 或辅助函数 `choosePenShape` / `chooseTool` 切换工具；
 - 所有 `ACTION_*` 名称均来自 Xournal++ 1.3.8 的 `ActionBackwardCompatibilityLayer`。
