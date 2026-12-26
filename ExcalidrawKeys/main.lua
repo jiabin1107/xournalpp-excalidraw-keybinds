@@ -59,6 +59,18 @@ local function isHandTool()
     return getState("select-tool", nil) == C.Tool_hand
 end
 
+-- Xournal++ edits text inline on the canvas (its TextEditor uses the canvas
+-- widget's IM context, focus stays on GtkXournal). While the Text tool is
+-- active every printable key belongs to the text being typed, so the key
+-- interceptor must stay out of the way for digits, h/k/l and Space too.
+local function isTextTool()
+    local C = app and app.C
+    if not C then
+        return false
+    end
+    return getState("select-tool", nil) == C.Tool_text
+end
+
 local function toolActionFromType(toolType)
     local C = app and app.C
     if not C or toolType == nil then
@@ -462,6 +474,38 @@ local function isCanvasFocused(win)
     return tostring(focus):find("GtkXournal", 1, true) ~= nil
 end
 
+local function handleViewKeyPress(win, keyval, state)
+    if type(keyval) ~= "number" then
+        return false
+    end
+    local char
+    if keyval >= 32 and keyval <= 126 then
+        char = string.char(keyval)
+    end
+    local isSpace = keyval == 32 or char == " "
+    local callbackName = (not isSpace) and char and VIEW_KEY_CALLBACKS[char]
+    if not isSpace and not callbackName then
+        return false
+    end
+    if hasBlockingModifier(state) then
+        return false
+    end
+    if not isCanvasFocused(win) then
+        return false
+    end
+    if isTextTool() then
+        -- Typing into an open text box: digits / Space / h,k,l are text, not
+        -- tool shortcuts. Letters already pass through the canvas, which
+        -- consumes them for the text editor before app accelerators run.
+        return false
+    end
+    if isSpace then
+        return beginSpacePan()
+    end
+    callCallback(callbackName)
+    return true
+end
+
 local function installViewKeyInterceptor()
     if M._interceptorStarted then
         return
@@ -511,29 +555,7 @@ local function installViewKeyInterceptor()
                 else
                     keyval, state = b, d
                 end
-                if type(keyval) ~= "number" then
-                    return false
-                end
-                local char
-                if keyval >= 32 and keyval <= 126 then
-                    char = string.char(keyval)
-                end
-                local isSpace = keyval == 32 or char == " "
-                local callbackName = (not isSpace) and char and VIEW_KEY_CALLBACKS[char]
-                if not isSpace and not callbackName then
-                    return false
-                end
-                if hasBlockingModifier(state) then
-                    return false
-                end
-                if not isCanvasFocused(win) then
-                    return false
-                end
-                if isSpace then
-                    return beginSpacePan()
-                end
-                callCallback(callbackName)
-                return true
+                return handleViewKeyPress(win, keyval, state)
             end, nil, false)
             -- Space release: restore the tool that was active before the hold.
             local okRel, errRel = pcall(function()
