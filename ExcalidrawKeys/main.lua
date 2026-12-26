@@ -9,6 +9,8 @@
 
 local M = {}
 local handReturn = nil -- snapshot saved before entering Hand, used by H
+local spaceHeld = false -- true while Space is physically held down
+local spaceReturn = nil -- snapshot saved when Space temporarily switches to Hand
 
 -- Drawing-type actions (legacy ACTION_* names are mapped by
 -- ActionBackwardCompatibilityLayer in Xournal++ 1.3.8).
@@ -117,13 +119,51 @@ local function restoreSnapshot(snapshot)
     end
 end
 
+local function clearSpacePan()
+    spaceHeld = false
+    spaceReturn = nil
+end
+
+-- Excalidraw's Space: hold to pan (Hand), release to go back to what was active.
+-- Returns true when the press was consumed.
+local function beginSpacePan()
+    if spaceHeld then
+        return true -- auto-repeat while held: keep consuming so no page scroll
+    end
+    if isHandTool() then
+        spaceHeld = true
+        spaceReturn = nil -- was already Hand: releasing Space stays in Hand
+        return true
+    end
+    spaceReturn = snapshotTool()
+    spaceHeld = true
+    doAction("ACTION_TOOL_HAND")
+    return true
+end
+
+-- Returns true when a Space pan was active and has now been released.
+local function endSpacePan()
+    if not spaceHeld then
+        return false
+    end
+    local snapshot = spaceReturn
+    spaceHeld = false
+    spaceReturn = nil
+    if snapshot then
+        restoreSnapshot(snapshot)
+    end
+    return true
+end
+
 local function chooseTool(actionName)
     handReturn = nil
+    clearSpacePan()
     doAction(actionName)
 end
 
 local function choosePenShape(shapeAction)
     handReturn = nil
+    clearSpacePan()
     doAction("ACTION_TOOL_PEN")
     -- Passing enabled=false clears all shape flags and resets drawing type to default.
     doAction("ACTION_TOOL_DRAW_RECT", false)
@@ -166,6 +206,7 @@ end
 
 function toolEraser()
     handReturn = nil
+    clearSpacePan()
     doAction("ACTION_TOOL_ERASER")
     -- Excalidraw-style eraser removes whole elements on contact.
     doAction("ACTION_TOOL_ERASER_DELETE_STROKE")
@@ -186,6 +227,12 @@ end
 -- H: toggle Hand. Entering Hand remembers the previous tool; pressing H again
 -- restores it (including rectangle / ellipse / arrow pen shapes).
 function toolHand()
+    if spaceHeld then
+        -- Space hold is active (or a release was missed after focus loss):
+        -- H ends the temporary Hand and restores the previous tool.
+        endSpacePan()
+        return
+    end
     if isHandTool() then
         if handReturn then
             local snapshot = handReturn
@@ -233,6 +280,7 @@ function excalidrawKeysHelp()
         "  9        插入图片",
         "  E / 0    橡皮擦（整笔删除）",
         "  H        抓手（再按一次返回原工具）",
+        "  Space    按住进入抓手，松开返回原工具（画布内）",
         "  K        激光笔",
         "",
         "编辑与视图:",
@@ -272,8 +320,8 @@ end
 
 -- Shortcuts registered as application actions (not menu items):
 -- actionName, callback, accelerator(s), fallback menu label.
--- Space is intentionally absent: Xournal++'s canvas consumes Space to scroll
--- before plugin accelerators can run, so the binding was removed.
+-- Space is also not listed here: it is handled by the canvas key interceptor
+-- below (press = Hand, release = restore), because the canvas consumes it first.
 local SHORTCUTS = {
     { "select", "toolSelect", { "v", "1" }, "选择 Select (V / 1)" },
     { "rect", "toolRect", { "r", "2" }, "矩形 Rectangle (R / 2)" },
@@ -363,13 +411,15 @@ end
 -- ===== View key interceptor =====
 --
 -- XournalView::onKeyPressEvent() consumes plain h / j / k / l (panning),
--- digits 0-9 (color switching) and Space before GtkApplication shortcuts
--- ever see them. To make H (and K / L / 0-9) work on the canvas, attach a
--- capture-phase GtkEventControllerKey to the main window: it runs before
--- the canvas handler, invokes the plugin callback itself and stops the
--- event. Keys are only intercepted while the GtkXournal canvas is focused
--- and no Ctrl / Alt / Super modifier is held, so typing and native
--- shortcuts stay untouched.
+-- digits 0-9 (color switching) and Space (page scroll) before GtkApplication
+-- shortcuts ever see them. To make H (and K / L / 0-9) work on the canvas,
+-- attach a capture-phase GtkEventControllerKey to the main window: it runs
+-- before the canvas handler, invokes the plugin callback itself and stops
+-- the event. Space is handled here as well: press enters Hand, release
+-- (key-released signal) restores the previous tool, like Excalidraw.
+-- Keys are only intercepted while the GtkXournal canvas is focused and no
+-- Ctrl / Alt / Super modifier is held, so typing and native shortcuts stay
+-- untouched.
 
 local VIEW_KEY_CALLBACKS = {
     ["h"] = "toolHand", ["H"] = "toolHand",
@@ -468,8 +518,9 @@ local function installViewKeyInterceptor()
                 if keyval >= 32 and keyval <= 126 then
                     char = string.char(keyval)
                 end
-                local callbackName = char and VIEW_KEY_CALLBACKS[char]
-                if not callbackName then
+                local isSpace = keyval == 32 or char == " "
+                local callbackName = (not isSpace) and char and VIEW_KEY_CALLBACKS[char]
+                if not isSpace and not callbackName then
                     return false
                 end
                 if hasBlockingModifier(state) then
@@ -478,9 +529,26 @@ local function installViewKeyInterceptor()
                 if not isCanvasFocused(win) then
                     return false
                 end
+                if isSpace then
+                    return beginSpacePan()
+                end
                 callCallback(callbackName)
                 return true
             end, nil, false)
+            -- Space release: restore the tool that was active before the hold.
+            local okRel, errRel = pcall(function()
+                ctrl.on_key_released:connect(function(...)
+                    local a, b = ...
+                    local keyval = type(a) == "number" and a or b
+                    if keyval ~= 32 then
+                        return false
+                    end
+                    return endSpacePan()
+                end, nil, false)
+            end)
+            if not okRel then
+                M._lastError = "key release hook: " .. tostring(errRel)
+            end
             M._keyController = ctrl
             M._mainWindow = win
         end)
