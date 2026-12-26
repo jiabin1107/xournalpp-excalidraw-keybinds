@@ -11,6 +11,7 @@ local M = {}
 local handReturn = nil -- snapshot saved before entering Hand, used by H
 local spaceHeld = false -- true while Space is physically held down
 local spaceReturn = nil -- snapshot saved when Space temporarily switches to Hand
+local textEditing = false -- true only while a text box is open for editing on the canvas
 
 -- Drawing-type actions (legacy ACTION_* names are mapped by
 -- ActionBackwardCompatibilityLayer in Xournal++ 1.3.8).
@@ -60,9 +61,12 @@ local function isHandTool()
 end
 
 -- Xournal++ edits text inline on the canvas (its TextEditor uses the canvas
--- widget's IM context, focus stays on GtkXournal). While the Text tool is
--- active every printable key belongs to the text being typed, so the key
--- interceptor must stay out of the way for digits, h/k/l and Space too.
+-- widget's IM context, focus stays on GtkXournal). The Text tool being selected
+-- is NOT enough to know keys should be typed: a text box only becomes active
+-- after clicking the canvas (or double-clicking an existing text). The mouse
+-- press tracker below maintains `textEditing`, and keys are only passed to the
+-- text editor while it is true. With the Text tool merely selected, all
+-- shortcuts keep working.
 local function isTextTool()
     local C = app and app.C
     if not C then
@@ -170,12 +174,14 @@ end
 local function chooseTool(actionName)
     handReturn = nil
     clearSpacePan()
+    textEditing = false
     doAction(actionName)
 end
 
 local function choosePenShape(shapeAction)
     handReturn = nil
     clearSpacePan()
+    textEditing = false
     doAction("ACTION_TOOL_PEN")
     -- Passing enabled=false clears all shape flags and resets drawing type to default.
     doAction("ACTION_TOOL_DRAW_RECT", false)
@@ -219,6 +225,7 @@ end
 function toolEraser()
     handReturn = nil
     clearSpacePan()
+    textEditing = false
     doAction("ACTION_TOOL_ERASER")
     -- Excalidraw-style eraser removes whole elements on contact.
     doAction("ACTION_TOOL_ERASER_DELETE_STROKE")
@@ -302,6 +309,8 @@ function excalidrawKeysHelp()
         "  Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y   撤销 / 重做（原生）",
         "  Ctrl+加号 / Ctrl+减号            放大 / 缩小（原生）",
         "  Ctrl+S        保存（原生）",
+        "",
+        "文字工具：仅选中工具时快捷键照常可用；点击画布出现文字光标后，按键用于输入文字，按 Esc 结束编辑后快捷键恢复。",
         "",
         "Ctrl+Alt+K 再次打开本说明。",
     }
@@ -474,8 +483,34 @@ local function isCanvasFocused(win)
     return tostring(focus):find("GtkXournal", 1, true) ~= nil
 end
 
+-- A mouse press on the canvas starts a text editor whenever the Text tool is
+-- active (XojPageView::startText). Double-clicking an existing text with the
+-- Select tool also switches to the Text tool and starts editing; that click
+-- is processed by Xournal++ after this capture handler runs, so verify it on
+-- a short timer.
+local function handleCanvasPress(nPress, GLib)
+    if isTextTool() then
+        textEditing = true
+        return
+    end
+    if type(nPress) == "number" and nPress >= 2 and GLib then
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, function()
+            if isTextTool() then
+                textEditing = true
+            end
+            return false
+        end)
+    end
+end
+
 local function handleViewKeyPress(win, keyval, state)
     if type(keyval) ~= "number" then
+        return false
+    end
+    -- Escape ends text editing inside Xournal++ itself; stop treating keys as
+    -- text input from here on (the key itself is passed through).
+    if keyval == 65307 then -- GDK_KEY_Escape
+        textEditing = false
         return false
     end
     local char
@@ -493,10 +528,12 @@ local function handleViewKeyPress(win, keyval, state)
     if not isCanvasFocused(win) then
         return false
     end
-    if isTextTool() then
-        -- Typing into an open text box: digits / Space / h,k,l are text, not
-        -- tool shortcuts. Letters already pass through the canvas, which
-        -- consumes them for the text editor before app accelerators run.
+    if not isTextTool() then
+        -- The tool was changed by clicking the toolbar or another shortcut.
+        textEditing = false
+    elseif textEditing then
+        -- An actual text box is open: digits / Space / h,k,l belong to the
+        -- text being typed, not to tool shortcuts or canvas panning.
         return false
     end
     if isSpace then
@@ -534,6 +571,28 @@ local function installViewKeyInterceptor()
         return
     end
 
+    local function findCanvasWidget(widget, depth)
+        if not widget or depth > 32 then
+            return nil
+        end
+        local okName, name = pcall(tostring, widget)
+        if okName and type(name) == "string" and name:find("GtkXournal", 1, true) then
+            return widget
+        end
+        local okChildren, children = pcall(function()
+            return widget:get_children()
+        end)
+        if okChildren and type(children) == "table" then
+            for _, child in ipairs(children) do
+                local found = findCanvasWidget(child, depth + 1)
+                if found then
+                    return found
+                end
+            end
+        end
+        return nil
+    end
+
     local attempts = 0
     local function poll()
         attempts = attempts + 1
@@ -543,6 +602,11 @@ local function installViewKeyInterceptor()
         local win = ok and type(wins) == "table" and wins[1] or nil
         if not win then
             return attempts < 100 -- poll for up to ~20 s
+        end
+        local canvas = findCanvasWidget(win, 0)
+        if not canvas then
+            -- Widget tree not ready yet; keep polling.
+            return attempts < 100
         end
         local okAttach, errAttach = pcall(function()
             local ctrl = Gtk.EventControllerKey.new(win)
@@ -573,6 +637,34 @@ local function installViewKeyInterceptor()
             end
             M._keyController = ctrl
             M._mainWindow = win
+            M._canvasWidget = canvas
+
+            -- Track left-button presses on the canvas so text editing can be
+            -- told apart from "Text tool is merely selected".
+            if Gtk.GestureMultiPress then
+                local okMouse, errMouse = pcall(function()
+                    local press = Gtk.GestureMultiPress.new(canvas)
+                    press:set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+                    pcall(function()
+                        press:set_button(1)
+                    end)
+                    press.on_pressed:connect(function(...)
+                        local nPress = 1
+                        for i = 1, select("#", ...) do
+                            local v = select(i, ...)
+                            if type(v) == "number" then
+                                nPress = v
+                                break
+                            end
+                        end
+                        handleCanvasPress(nPress, GLib)
+                    end, nil, false)
+                    M._pressGesture = press
+                end)
+                if not okMouse then
+                    M._lastError = "mouse press hook: " .. tostring(errMouse)
+                end
+            end
         end)
         if not okAttach then
             M._lastError = "key interceptor: " .. tostring(errAttach)
