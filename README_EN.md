@@ -173,7 +173,7 @@ xournalpp-excalidraw-keybinds/
 
 ## PdfTranslate (PDF text translation)
 
-Independent plugin in `PdfTranslate/` (version `0.2.2`), **not required to be used together with ExcalidrawKeys** (without ExcalidrawKeys it still works — just pick the PDF text selection tool from the toolbar instead of pressing `W`).
+Independent plugin in `PdfTranslate/` (version `0.2.3`), **not required to be used together with ExcalidrawKeys** (without ExcalidrawKeys it still works — just pick the PDF text selection tool from the toolbar instead of pressing `W`).
 
 ### Features
 
@@ -182,7 +182,7 @@ Independent plugin in `PdfTranslate/` (version `0.2.2`), **not required to be us
 - **Optional insertion**: by default the translation is inserted directly; with "auto insert" off a preview appears first and you choose **Insert into page / Copy / Close**;
 - **Selectable position**: default **below the selected text** (left-aligned with the selection); optionally the **page left margin** (still vertically below the selection). **The left margin only applies in "Page left margin" mode**; in "Below selection" mode the position follows the selection's left edge and the right margin;
 - **Full style customisation**: font (installed families), size and colour (`#RRGGBB`), or follow the Text tool style with one click;
-- Two plugin menu entries: **"PdfTranslate: Settings..."** and **"PdfTranslate: Help"**;
+- A single plugin menu entry, **"PdfTranslate: Settings & Help..."**: the settings dialog includes a **Help / Hide help** button that expands or collapses the built-in usage notes;
 - Direction is detected automatically: English → target language (Simplified Chinese by default), or Chinese → English when the selected text already contains Chinese and the target is Chinese;
 - The whole translation is one undo group (`Ctrl+Z` once).
 
@@ -194,7 +194,7 @@ Independent plugin in `PdfTranslate/` (version `0.2.2`), **not required to be us
 
 ### LLM settings (plugin menu)
 
-1. Open **Plugins -> PdfTranslate: Settings...**;
+1. Open **Plugins -> PdfTranslate: Settings & Help...** (the **Help** button at the bottom expands the built-in usage notes);
 2. Choose **LLM (OpenAI-compatible)** as the engine and fill in:
    - **Base URL**: default `https://api.deepseek.com/v1` (the plugin appends `/chat/completions`; a full endpoint works too);
    - **Model**: default `deepseek-chat`;

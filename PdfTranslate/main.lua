@@ -8,16 +8,17 @@
 --   3. inserts the translation below the selected text, or shows a preview
 --      first (configurable), with custom font / size / colour.
 --
--- Settings can be changed from the plugin menu (`PdfTranslate: Settings...`),
--- which writes the local `preferences.lua` next to this file. `config.lua`
--- (see config.example.lua) is still read as a lower-priority hand-written
--- layer. Both files are ignored by git because they may contain an API key.
+-- Settings and the built-in help panel are available from the plugin's single
+-- menu entry (`PdfTranslate: Settings & Help...`). Saving writes the local
+-- `preferences.lua` next to this file. `config.lua` (see config.example.lua) is
+-- still read as a lower-priority hand-written layer. Both files are ignored by
+-- git because they may contain an API key.
 
 -- LuaGObject typelib tables, filled in initUi().
 local Gio, Gtk, Gdk, GLib
 
 local M = {
-    _version = "0.2.2",
+    _version = "0.2.3",
     _language = nil,
     _grid = nil,
     _translateButton = nil,
@@ -277,8 +278,7 @@ end
 
 local STRINGS = {
     zh = {
-        menuSettings = "PdfTranslate：设置…",
-        menuHelp = "PdfTranslate：使用说明",
+        menuSettings = "PdfTranslate：设置与说明…",
         buttonLabel = "译",
         buttonTooltip = "翻译选中文本（PdfTranslate）",
         ok = "好的",
@@ -294,7 +294,7 @@ local STRINGS = {
             "3. 默认稍等片刻，译文会插入到所选文字正下方；关闭「自动插入」时会先弹出预览，由你选择插入、复制或关闭。",
             "",
             "翻译服务：",
-            "· 在菜单「PdfTranslate：设置…」里切换「MyMemory（免费）」或「大模型（OpenAI 兼容）」。",
+            "· 在菜单「PdfTranslate：设置与说明…」里切换「MyMemory（免费）」或「大模型（OpenAI 兼容）」。",
             "· 大模型可填 Base URL、模型名、API Key，支持 DeepSeek / OpenAI / 硅基流动 / 通义等兼容接口。",
             "· API Key 只以明文保存在本地 preferences.lua（已被 .gitignore 忽略），不会进入仓库。",
             "",
@@ -309,6 +309,8 @@ local STRINGS = {
             "· 不支持加密 PDF；仅在本页有 PDF 背景时有效。",
         }, "\n"),
         settingsTitle = "PdfTranslate 设置",
+        helpButton = "使用说明",
+        helpHideButton = "收起说明",
         sectionService = "翻译服务",
         providerLabel = "翻译引擎",
         providerMyMemory = "MyMemory（免费，无需 Key）",
@@ -361,8 +363,7 @@ local STRINGS = {
         msgTooLong = "选中的文字太长（超过 %d 个字符），请缩短选区后重试。",
     },
     en = {
-        menuSettings = "PdfTranslate: Settings...",
-        menuHelp = "PdfTranslate: Help",
+        menuSettings = "PdfTranslate: Settings & Help...",
         buttonLabel = "译",
         buttonTooltip = "Translate selected text (PdfTranslate)",
         ok = "OK",
@@ -378,7 +379,7 @@ local STRINGS = {
             "3. By default the translation is inserted below the selected text. With \"auto insert\" off, a preview first lets you insert, copy or close.",
             "",
             "Translation service:",
-            "- In the menu \"PdfTranslate: Settings...\", choose MyMemory (free) or an OpenAI-compatible LLM.",
+            "- In the menu \"PdfTranslate: Settings & Help...\", choose MyMemory (free) or an OpenAI-compatible LLM.",
             "- The LLM option accepts a Base URL, model name and API key (DeepSeek / OpenAI / SiliconFlow / Qwen-compatible endpoints etc.).",
             "- The API key is stored in plain text only in the local preferences.lua (ignored by git) and never committed.",
             "",
@@ -393,6 +394,8 @@ local STRINGS = {
             "- Encrypted PDFs are not supported; the page needs a PDF background.",
         }, "\n"),
         settingsTitle = "PdfTranslate Settings",
+        helpButton = "Help",
+        helpHideButton = "Hide help",
         sectionService = "Translation service",
         providerLabel = "Engine",
         providerMyMemory = "MyMemory (free, no key)",
@@ -2232,6 +2235,26 @@ function pdfTranslateSettings()
     local box = Gtk.Box.new(1, 6) -- Gtk.Orientation.VERTICAL
     scrolled:add(box)
 
+    -- Built-in usage help, toggled by the "Help" button in the action area,
+    -- so the plugin only needs a single menu entry.
+    local helpLabel = Gtk.Label.new(TEXT().helpBody)
+    pcall(function()
+        helpLabel:set_xalign(0)
+        helpLabel:set_line_wrap(true)
+        helpLabel:set_selectable(true)
+        helpLabel:set_margin_start(6)
+        helpLabel:set_margin_end(6)
+        helpLabel:set_margin_top(6)
+        helpLabel:set_margin_bottom(6)
+    end)
+    pcall(function()
+        helpLabel:set_no_show_all(true)
+    end)
+    pcall(function()
+        helpLabel:set_visible(false)
+    end)
+    box:pack_start(helpLabel, false, false, 0)
+
     -- ---- Service ----
     local grid1 = addSettingsSection(box, TEXT().sectionService)
 
@@ -2465,11 +2488,16 @@ function pdfTranslateSettings()
     end
 
     dlg:add_button(TEXT().testButton, 4)
+    dlg:add_button(TEXT().helpButton, 5)
     dlg:add_button(TEXT().cancel, 3)
     dlg:add_button(TEXT().save, 1)
     local testButton = nil
+    local helpButton = nil
     pcall(function()
         testButton = dlg:get_widget_for_response(4)
+    end)
+    pcall(function()
+        helpButton = dlg:get_widget_for_response(5)
     end)
 
     local function closeDialog()
@@ -2551,6 +2579,19 @@ function pdfTranslateSettings()
                     statusLabel:set_text(TEXT().testFail .. tostring(errT))
                 end
             end, cfg)
+        elseif id == 5 then
+            local shown = false
+            pcall(function()
+                shown = helpLabel:get_visible()
+            end)
+            pcall(function()
+                helpLabel:set_visible(not shown)
+            end)
+            if helpButton then
+                pcall(function()
+                    helpButton:set_label(shown and TEXT().helpButton or TEXT().helpHideButton)
+                end)
+            end
         elseif id == 3 or id == -4 or id == -6 then
             closeDialog()
         end
@@ -2823,15 +2864,11 @@ function initUi()
     M._language = detectLanguage()
     loadConfig()
 
-    -- Menu entries: settings dialog and usage help.
+    -- Single menu entry per plugin: settings dialog with built-in help panel.
     if app and type(app.registerUi) == "function" then
         pcall(app.registerUi, {
             menu = TEXT().menuSettings,
             callback = "pdfTranslateSettings",
-        })
-        pcall(app.registerUi, {
-            menu = TEXT().menuHelp,
-            callback = "pdfTranslateHelp",
         })
     end
 

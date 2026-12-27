@@ -173,7 +173,7 @@ xournalpp-excalidraw-keybinds/
 
 ## PdfTranslate（PDF 选词翻译）
 
-独立插件，位于 `PdfTranslate/`（版本 `0.2.2`），与 ExcalidrawKeys **互不依赖**——不装 ExcalidrawKeys 也能用（只是没有 `W` 键，需要从工具栏选 PDF 文本选择工具）。
+独立插件，位于 `PdfTranslate/`（版本 `0.2.3`），与 ExcalidrawKeys **互不依赖**——不装 ExcalidrawKeys 也能用（只是没有 `W` 键，需要从工具栏选 PDF 文本选择工具）。
 
 ### 功能
 
@@ -182,7 +182,7 @@ xournalpp-excalidraw-keybinds/
 - **是否插入可选**：默认翻译后直接插入；关闭「自动插入」后先弹出预览，由你选择 **插入到页面 / 复制 / 关闭**；
 - **插入位置可选**：默认在**所选文字正下方**（左对齐选区左边缘）；也可切换为「页面左边距」（纵向仍在选区下方）。**左边距只在「页面左边距」模式生效**；选区正下方模式的位置由选区左边缘和右边距决定；
 - **完整自定义样式**：字体（已安装字体列表）、字号、颜色（`#RRGGBB`），也可一键跟随文字工具样式；
-- 插件菜单提供 **「PdfTranslate：设置…」** 与 **「PdfTranslate：使用说明」** 两项；
+- 插件菜单只有一个入口 **「PdfTranslate：设置与说明…」**：设置窗口内同时提供 **「使用说明 / 收起说明」** 按钮，可展开或收起内置帮助；
 - 自动判断方向：英文 → 目标语言（默认简体中文）；选中文字含中文且目标为中文时 → 英文；
 - 整段译文为同一个撤销组，`Ctrl+Z` 一次撤销。
 
@@ -194,7 +194,7 @@ xournalpp-excalidraw-keybinds/
 
 ### 大模型设置（菜单）
 
-1. 点菜单 **插件 → PdfTranslate：设置…**；
+1. 点菜单 **插件 → PdfTranslate：设置与说明…**（窗口底部「使用说明」可展开内置帮助）；
 2. 「翻译引擎」选 **大模型（OpenAI 兼容）**，填写：
    - **Base URL**：默认 `https://api.deepseek.com/v1`（填到 `/v1` 即可，插件自动补 `/chat/completions`；直接填完整地址也可以）；
    - **模型**：默认 `deepseek-chat`；
