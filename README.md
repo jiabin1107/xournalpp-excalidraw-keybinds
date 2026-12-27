@@ -6,8 +6,6 @@
 
 本插件基于 [AdityaDotEnv/xournalpp-excalidraw-keybinds](https://github.com/AdityaDotEnv/xournalpp-excalidraw-keybinds)（原作者 **Aditya K**，MIT 协议）增强而来，完整保留原许可。
 
-> PDF 选词翻译插件 **PdfTranslate** 已拆分到独立仓库：[jiabin1107/xournalpp-pdf-translate](https://gitee.com/jiabin1107/xournalpp-pdf-translate)。
-
 | 项目 | 说明 |
 | --- | --- |
 | 插件版本 | `2.7` |

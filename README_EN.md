@@ -6,8 +6,6 @@ Bring [Excalidraw](https://excalidraw.com/)-style keyboard shortcuts to [Xournal
 
 This plugin is an enhanced version of [AdityaDotEnv/xournalpp-excalidraw-keybinds](https://github.com/AdityaDotEnv/xournalpp-excalidraw-keybinds) (original author **Aditya K**, MIT License). The original license is preserved as-is.
 
-> The PDF text translation plugin **PdfTranslate** now lives in its own repository: [jiabin1107/xournalpp-pdf-translate](https://gitee.com/jiabin1107/xournalpp-pdf-translate).
-
 | Item | Details |
 | --- | --- |
 | Plugin version | `2.7` |
