@@ -8,7 +8,7 @@
 
 | 项目 | 说明 |
 | --- | --- |
-| 插件版本 | `2.5` |
+| 插件版本 | `2.6` |
 | 适配版本 | Xournal++ `1.3.8`（依赖内置 Lua 5.5 + LuaGObject） |
 | 实测环境 | **仅 Windows 11**；Linux / macOS 及其他系统尚未测试 |
 | 许可证 | [MIT](./LICENSE) |
@@ -22,6 +22,7 @@
 - **画布按键拦截**：`H`、`K`、`L` 和数字键原本会被画布抢走（平移 / 切换颜色），插件在捕获阶段先拦截，保证工具键生效。
 - **文字输入不冲突**：只有在文字框真正打开、正在输入时，按键才交给文字编辑；仅选中文字工具时快捷键照常可用。
 - **菜单干净**：除 `Ctrl+Alt+K` 快捷键说明外，不向「插件」菜单塞入任何条目。
+- **中英文自适应**：插件菜单与快捷键说明弹窗跟随 Xournal++ 界面语言，中文界面显示中文，其他语言默认显示英文。
 - **可自定义**：所有键位集中在 `main.lua` 的 `SHORTCUTS` 表，改键只需改一行。
 
 ## 快捷键
@@ -131,6 +132,9 @@ Xournal++ 的文字是在画布上内联编辑的（焦点仍在画布），因�
 **找不到插件目录？**
 `%LOCALAPPDATA%\xournalpp\plugins\` 默认可能不存在，手动创建即可（见上方 PowerShell 示例）。
 
+**快捷键说明弹窗为什么是英文 / 中文？**
+弹窗与菜单项跟随 Xournal++ 界面语言：优先读取 Xournal++ 设置中的语言（`settings.xml` 的 `preferredLocale`），未指定时跟随系统语言。界面为中文时显示中文，其余语言默认显示英文。
+
 ## 自定义
 
 编辑 `ExcalidrawKeys/main.lua`：
@@ -139,6 +143,7 @@ Xournal++ 的文字是在画布上内联编辑的（焦点仍在画布），因�
 - **画布拦截键**：会被画布原生消费的键（`H`/`K`/`L`/`0-9`）在 `VIEW_KEY_CALLBACKS` 表中映射到同一个工具回调，由捕获阶段控制器触发；
 - **注册方式**：默认通过 LuaGObject 注册为 `Gtk.Application` 动作 + 加速键，不生成菜单项；若当前环境无法使用 LuaGObject，会自动回退为 `app.registerUi` 菜单项注册，快捷键仍可用；
 - **工具切换**：每个回调（如 `toolRect`）内部调用 `app.uiAction({action="ACTION_..."})` 或辅助函数 `choosePenShape` / `chooseTool`；
+- **界面文案**：`TEXTS` 表存放各语言的菜单标签与说明文本，`detectLanguage()` 负责选择语言（`zh` / `en`）；
 - 所有 `ACTION_*` 名称均来自 Xournal++ 1.3.8 的 `ActionBackwardCompatibilityLayer`。
 
 ## 项目结构

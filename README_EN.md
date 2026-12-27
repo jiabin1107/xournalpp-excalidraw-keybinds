@@ -8,7 +8,7 @@ This plugin is an enhanced version of [AdityaDotEnv/xournalpp-excalidraw-keybind
 
 | Item | Details |
 | --- | --- |
-| Plugin version | `2.5` |
+| Plugin version | `2.6` |
 | Tested with | Xournal++ `1.3.8` (uses bundled Lua 5.5 + LuaGObject) |
 | Tested environment | **Windows 11 only**; Linux / macOS and other versions are untested |
 | License | [MIT](./LICENSE) |
@@ -22,6 +22,7 @@ This plugin is an enhanced version of [AdityaDotEnv/xournalpp-excalidraw-keybind
 - **Canvas key interception**: `H`, `K`, `L` and digit keys are normally consumed by the canvas (panning / color switching). The plugin intercepts them in the capture phase so tool shortcuts work as expected.
 - **No text input conflicts**: keys are passed to the text editor only while a text box is actually open and being edited; with just the Text tool selected, shortcuts still work.
 - **Clean menu**: apart from the `Ctrl+Alt+K` shortcut reference, nothing is added to the Plugins menu.
+- **Follows the UI language**: the plugin menu entry and shortcut reference dialog follow Xournal++'s UI language — Chinese for a Chinese UI, English otherwise.
 - **Customizable**: all bindings live in the `SHORTCUTS` table in `main.lua` — changing a key is a one-line edit.
 
 ## Shortcuts
@@ -131,6 +132,9 @@ Check that the path is `plugins/ExcalidrawKeys/plugin.ini` with no extra nested 
 **Plugins directory doesn't exist?**
 `%LOCALAPPDATA%\xournalpp\plugins\` may not exist by default — create it manually (see the PowerShell example above).
 
+**Why is the shortcut reference in English / Chinese?**
+The dialog and menu entry follow Xournal++'s UI language: the `preferredLocale` value in `settings.xml` is used first; if it is empty, the system locale decides. Chinese UIs get Chinese, everything else defaults to English.
+
 ## Customization
 
 Edit `ExcalidrawKeys/main.lua`:
@@ -139,6 +143,7 @@ Edit `ExcalidrawKeys/main.lua`:
 - **Captured keys**: keys consumed natively by the canvas (`H`/`K`/`L`/`0-9`) are mapped to the same tool callbacks in `VIEW_KEY_CALLBACKS` and triggered by the capture-phase controller.
 - **Registration**: by default shortcuts are registered via LuaGObject as `Gtk.Application` actions + accelerators (no menu items); if LuaGObject is unavailable, the plugin falls back to `app.registerUi` menu entries so shortcuts still work.
 - **Tool switching**: each callback (e.g. `toolRect`) calls `app.uiAction({action="ACTION_..."})` or the helpers `choosePenShape` / `chooseTool`.
+- **UI strings**: the `TEXTS` table holds the menu labels and help text per language; `detectLanguage()` picks the language (`zh` / `en`).
 - All `ACTION_*` names come from Xournal++ 1.3.8's `ActionBackwardCompatibilityLayer`.
 
 ## Repository Structure

@@ -283,40 +283,191 @@ end
 function excalidrawKeysNoop()
 end
 
+-- ===== Localization =====
+-- Menu labels and the shortcut help follow the Xournal++ UI language:
+-- Chinese when Xournal++ runs in Chinese, English otherwise.
+--
+-- Xournal++ stores an explicitly chosen UI language in its settings.xml as
+-- `preferredLocale` (empty = follow the system locale). The plugin reads that
+-- value first; when it is empty, environment variables and GLib's language
+-- names (which also resolve the system UI language on Windows) decide.
+
+local function isRealLocale(value)
+    if type(value) ~= "string" then
+        return false
+    end
+    local first = value:match("^([^:]+)")
+    if not first then
+        return false
+    end
+    first = first:gsub("^%s+", ""):gsub("%s+$", "")
+    if first == "" or first == "C" or first == "POSIX" or first:match("^C%.") then
+        return false
+    end
+    return true
+end
+
+local function readPreferredLocale()
+    local candidates = {}
+    local function add(root, suffix)
+        if type(root) == "string" and root ~= "" then
+            candidates[#candidates + 1] = root .. suffix
+        end
+    end
+    add(os.getenv("XDG_CONFIG_HOME"), "/xournalpp/settings.xml")
+    add(os.getenv("LOCALAPPDATA"), "/xournalpp/settings.xml")
+    add(os.getenv("APPDATA"), "/xournalpp/settings.xml")
+    local home = os.getenv("HOME") or os.getenv("USERPROFILE")
+    if type(home) == "string" and home ~= "" then
+        candidates[#candidates + 1] = home .. "/.config/xournalpp/settings.xml"
+    end
+    for _, path in ipairs(candidates) do
+        local file = io.open(path, "r")
+        if file then
+            local content = file:read("*a")
+            file:close()
+            if type(content) == "string" then
+                local locale = content:match('<property%s+name="preferredLocale"[^>]-value="([^"]*)"')
+                if locale and locale ~= "" then
+                    return locale
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function localeFromEnvironment()
+    local names = { "LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG" }
+    for _, name in ipairs(names) do
+        local value = os.getenv(name)
+        if isRealLocale(value) then
+            return value
+        end
+    end
+    return nil
+end
+
+local function localeFromGLib()
+    local okLgi, lgi = pcall(require, "LuaGObject")
+    if not okLgi or type(lgi) ~= "table" then
+        return nil
+    end
+    local okGl, GLib = pcall(lgi.require, "GLib", "2.0")
+    if not okGl or not GLib or GLib.get_language_names == nil then
+        return nil
+    end
+    -- LuaGObject exposes GLib functions as callables whose Lua type is not
+    -- necessarily "function", so call them through pcall instead of checking
+    -- the type.
+    local okNames, names = pcall(GLib.get_language_names)
+    if not okNames or type(names) ~= "table" then
+        return nil
+    end
+    for _, value in ipairs(names) do
+        if isRealLocale(value) then
+            return value
+        end
+    end
+    return nil
+end
+
+local function detectLanguage()
+    local locale = readPreferredLocale()
+    if not isRealLocale(locale) then
+        locale = localeFromEnvironment() or localeFromGLib()
+    end
+    if type(locale) == "string" then
+        local first = locale:match("^([^:]+)") or locale
+        first = first:gsub("^%s+", ""):gsub("%s+$", "")
+        if first:lower():sub(1, 2) == "zh" then
+            return "zh"
+        end
+    end
+    return "en"
+end
+
+local LANG = detectLanguage()
+M._language = LANG
+
+local TEXTS = {
+    zh = {
+        menuHelp = "ExcalidrawKeys 快捷键说明 (Ctrl+Alt+K)",
+        fallbackPrefix = "ExcalidrawKeys: ",
+        helpButton = "好的",
+        helpLines = {
+            "ExcalidrawKeys 快捷键（Xournal++）",
+            "",
+            "工具:",
+            "  V / 1    选择（矩形选择；点击可选中对象）",
+            "  R / 2    矩形",
+            "  D / 3    图形识别（替代：Xournal++ 无菱形）",
+            "  O / 4    椭圆",
+            "  A / 5    箭头",
+            "  L / 6    直线",
+            "  P / 7    画笔（自由绘制）",
+            "  T / 8    文字",
+            "  9        插入图片",
+            "  E / 0    橡皮擦（整笔删除）",
+            "  H        抓手（再按一次返回原工具）",
+            "  Space    按住进入抓手，松开返回原工具（画布内）",
+            "  K        激光笔",
+            "",
+            "编辑与视图:",
+            "  Ctrl+A        全选",
+            "  Delete / BackSpace   删除选中对象",
+            "  Ctrl+0        缩放 100%",
+            "  Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y   撤销 / 重做（原生）",
+            "  Ctrl+加号 / Ctrl+减号            放大 / 缩小（原生）",
+            "  Ctrl+S        保存（原生）",
+            "",
+            "文字工具：仅选中工具时快捷键照常可用；点击画布出现文字光标后，按键用于输入文字，按 Esc 结束编辑后快捷键恢复。",
+            "",
+            "Ctrl+Alt+K 再次打开本说明。",
+        },
+    },
+    en = {
+        menuHelp = "ExcalidrawKeys Shortcuts (Ctrl+Alt+K)",
+        fallbackPrefix = "ExcalidrawKeys: ",
+        helpButton = "OK",
+        helpLines = {
+            "ExcalidrawKeys Shortcuts (Xournal++)",
+            "",
+            "Tools:",
+            "  V / 1    Select (box select; click to select objects)",
+            "  R / 2    Rectangle",
+            "  D / 3    Shape Recognizer (Xournal++ has no Diamond)",
+            "  O / 4    Ellipse",
+            "  A / 5    Arrow",
+            "  L / 6    Line",
+            "  P / 7    Pen (freehand)",
+            "  T / 8    Text",
+            "  9        Insert image",
+            "  E / 0    Eraser (delete whole stroke)",
+            "  H        Hand (press again to return to previous tool)",
+            "  Space    Hold for Hand, release to return to previous tool (on canvas)",
+            "  K        Laser pointer",
+            "",
+            "Edit & View:",
+            "  Ctrl+A        Select all",
+            "  Delete / BackSpace   Delete selected objects",
+            "  Ctrl+0        Zoom 100%",
+            "  Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y   Undo / Redo (built-in)",
+            "  Ctrl+Plus / Ctrl+Minus           Zoom in / out (built-in)",
+            "  Ctrl+S        Save (built-in)",
+            "",
+            "Text tool: shortcuts work normally while the tool is only selected; once you click the canvas and a text cursor appears, keys are typed as text. Press Esc to finish editing and shortcuts come back.",
+            "",
+            "Press Ctrl+Alt+K to open this help again.",
+        },
+    },
+}
+local TEXT = TEXTS[LANG] or TEXTS.en
+
 function excalidrawKeysHelp()
-    local lines = {
-        "ExcalidrawKeys 快捷键（Xournal++）",
-        "",
-        "工具:",
-        "  V / 1    选择（矩形选择；点击可选中对象）",
-        "  R / 2    矩形",
-        "  D / 3    图形识别（替代：Xournal++ 无菱形）",
-        "  O / 4    椭圆",
-        "  A / 5    箭头",
-        "  L / 6    直线",
-        "  P / 7    画笔（自由绘制）",
-        "  T / 8    文字",
-        "  9        插入图片",
-        "  E / 0    橡皮擦（整笔删除）",
-        "  H        抓手（再按一次返回原工具）",
-        "  Space    按住进入抓手，松开返回原工具（画布内）",
-        "  K        激光笔",
-        "",
-        "编辑与视图:",
-        "  Ctrl+A        全选",
-        "  Delete / BackSpace   删除选中对象",
-        "  Ctrl+0        缩放 100%",
-        "  Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y   撤销 / 重做（原生）",
-        "  Ctrl+加号 / Ctrl+减号            放大 / 缩小（原生）",
-        "  Ctrl+S        保存（原生）",
-        "",
-        "文字工具：仅选中工具时快捷键照常可用；点击画布出现文字光标后，按键用于输入文字，按 Esc 结束编辑后快捷键恢复。",
-        "",
-        "Ctrl+Alt+K 再次打开本说明。",
-    }
-    local message = table.concat(lines, "\n")
+    local message = table.concat(TEXT.helpLines, "\n")
     if app and type(app.openDialog) == "function" then
-        local ok, err = pcall(app.openDialog, message, { "好的" }, "excalidrawKeysNoop", false)
+        local ok, err = pcall(app.openDialog, message, { TEXT.helpButton }, "excalidrawKeysNoop", false)
         if not ok then
             M._lastError = tostring(err)
         end
@@ -344,21 +495,21 @@ end
 -- Space is also not listed here: it is handled by the canvas key interceptor
 -- below (press = Hand, release = restore), because the canvas consumes it first.
 local SHORTCUTS = {
-    { "select", "toolSelect", { "v", "1" }, "选择 Select (V / 1)" },
-    { "rect", "toolRect", { "r", "2" }, "矩形 Rectangle (R / 2)" },
-    { "recognizer", "toolRecognizer", { "d", "3" }, "图形识别 (D / 3)" },
-    { "ellipse", "toolEllipse", { "o", "4" }, "椭圆 Ellipse (O / 4)" },
-    { "arrow", "toolArrow", { "a", "5" }, "箭头 Arrow (A / 5)" },
-    { "line", "toolLine", { "l", "6" }, "直线 Line (L / 6)" },
-    { "pen", "toolPen", { "p", "7" }, "画笔 Freedraw (P / 7)" },
-    { "text", "toolText", { "t", "8" }, "文字 Text (T / 8)" },
-    { "image", "toolImage", { "9" }, "插入图片 Image (9)" },
-    { "eraser", "toolEraser", { "e", "0" }, "橡皮擦 Eraser (E / 0)" },
-    { "hand", "toolHand", { "h" }, "抓手 Hand (H，再按返回)" },
-    { "laser", "toolLaser", { "k" }, "激光笔 Laser (K)" },
-    { "select-all", "editSelectAll", { "<Ctrl>a" }, "全选 Select All (Ctrl+A)" },
-    { "delete", "editDelete", { "Delete", "BackSpace" }, "删除 Delete (Delete / BackSpace)" },
-    { "zoom-100", "zoomReset", { "<Ctrl>0" }, "缩放 100% (Ctrl+0)" },
+    { "select", "toolSelect", { "v", "1" }, { zh = "选择 Select (V / 1)", en = "Select (V / 1)" } },
+    { "rect", "toolRect", { "r", "2" }, { zh = "矩形 Rectangle (R / 2)", en = "Rectangle (R / 2)" } },
+    { "recognizer", "toolRecognizer", { "d", "3" }, { zh = "图形识别 (D / 3)", en = "Shape Recognizer (D / 3)" } },
+    { "ellipse", "toolEllipse", { "o", "4" }, { zh = "椭圆 Ellipse (O / 4)", en = "Ellipse (O / 4)" } },
+    { "arrow", "toolArrow", { "a", "5" }, { zh = "箭头 Arrow (A / 5)", en = "Arrow (A / 5)" } },
+    { "line", "toolLine", { "l", "6" }, { zh = "直线 Line (L / 6)", en = "Line (L / 6)" } },
+    { "pen", "toolPen", { "p", "7" }, { zh = "画笔 Freedraw (P / 7)", en = "Pen / Freedraw (P / 7)" } },
+    { "text", "toolText", { "t", "8" }, { zh = "文字 Text (T / 8)", en = "Text (T / 8)" } },
+    { "image", "toolImage", { "9" }, { zh = "插入图片 Image (9)", en = "Insert Image (9)" } },
+    { "eraser", "toolEraser", { "e", "0" }, { zh = "橡皮擦 Eraser (E / 0)", en = "Eraser (E / 0)" } },
+    { "hand", "toolHand", { "h" }, { zh = "抓手 Hand (H，再按返回)", en = "Hand (H, press again to return)" } },
+    { "laser", "toolLaser", { "k" }, { zh = "激光笔 Laser (K)", en = "Laser Pointer (K)" } },
+    { "select-all", "editSelectAll", { "<Ctrl>a" }, { zh = "全选 Select All (Ctrl+A)", en = "Select All (Ctrl+A)" } },
+    { "delete", "editDelete", { "Delete", "BackSpace" }, { zh = "删除 Delete (Delete / BackSpace)", en = "Delete (Delete / BackSpace)" } },
+    { "zoom-100", "zoomReset", { "<Ctrl>0" }, { zh = "缩放 100% (Ctrl+0)", en = "Zoom 100% (Ctrl+0)" } },
 }
 
 local function callCallback(callbackName)
@@ -372,8 +523,9 @@ local function callCallback(callbackName)
 end
 
 -- Register a shortcut with app.registerUi (adds a menu item; fallback path).
-local function registerKeyFallback(accelerator, label, callbackName)
-    registerKey(accelerator, "ExcalidrawKeys: " .. label, callbackName)
+local function registerKeyFallback(accelerator, labels, callbackName)
+    local label = type(labels) == "table" and (labels[LANG] or labels.en) or tostring(labels)
+    registerKey(accelerator, TEXT.fallbackPrefix .. label, callbackName)
 end
 
 -- Try to register every shortcut as an application action with accelerators.
@@ -684,7 +836,7 @@ end
 
 function initUi()
     -- Only visible menu entry: shortcut help.
-    registerKey("<Ctrl><Alt>k", "ExcalidrawKeys 快捷键说明 (Ctrl+Alt+K)", "excalidrawKeysHelp")
+    registerKey("<Ctrl><Alt>k", TEXT.menuHelp, "excalidrawKeysHelp")
 
     if not registerShortcutsWithoutMenu() then
         -- Fallback for older/incompatible environments: regular registerUi
