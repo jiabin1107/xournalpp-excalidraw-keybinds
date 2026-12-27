@@ -6,6 +6,13 @@
 
 本插件基于 [AdityaDotEnv/xournalpp-excalidraw-keybinds](https://github.com/AdityaDotEnv/xournalpp-excalidraw-keybinds)（原作者 **Aditya K**，MIT 协议）增强而来，完整保留原许可。
 
+本仓库包含两个**相互独立**的 Xournal++ 插件，可分别安装使用：
+
+| 插件 | 功能 |
+| --- | --- |
+| **ExcalidrawKeys**（下文主体） | Excalidraw 风格快捷键：字母 / 数字工具键、按住 `Space` 临时抓手、画布级按键拦截等 |
+| **PdfTranslate**（见下文 PdfTranslate 章节） | 在 PDF 文本选择小浮窗里增加「译」按钮，把选中的 PDF 文字翻译并插入到下方 |
+
 | 项目 | 说明 |
 | --- | --- |
 | 插件版本 | `2.7` |
@@ -152,12 +159,58 @@ Xournal++ 的文字是在画布上内联编辑的（焦点仍在画布），因�
 ```text
 xournalpp-excalidraw-keybinds/
 ├── ExcalidrawKeys/
-│   ├── main.lua      # 插件实现（快捷键、拦截器、回调）
-│   └── plugin.ini    # 插件元信息（名称、版本、入口文件）
-├── LICENSE           # MIT（原作者 Aditya K）
-├── README.md         # 中文说明
-└── README_EN.md      # English README
+│   ├── main.lua          # 快捷键插件实现（快捷键、拦截器、回调）
+│   └── plugin.ini        # 插件元信息（名称、版本、入口文件）
+├── PdfTranslate/
+│   ├── main.lua          # PDF 选词翻译插件（按钮注入、选区定位、翻译、插入）
+│   ├── plugin.ini        # 插件元信息
+│   └── config.example.lua# 可选配置示例（复制为 config.lua 生效）
+├── .gitignore            # 忽略本地 config.lua
+├── LICENSE               # MIT（原作者 Aditya K）
+├── README.md             # 中文说明
+└── README_EN.md          # English README
 ```
+
+## PdfTranslate（PDF 选词翻译）
+
+独立插件，位于 `PdfTranslate/`（版本 `0.1.0`），与 ExcalidrawKeys **互不依赖**——不装 ExcalidrawKeys 也能用（只是没有 `W` 键，需要从工具栏选 PDF 文本选择工具）。
+
+### 功能
+
+- 在 Xournal++ 自带的 **PDF 文本选择悬浮小窗**（复制 / 高亮 / 下划线 / 删除线 / 切换线性与矩形选区）底部，追加一个整行宽的 **「译」** 按钮；
+- 点击「译」：读取选中的 PDF 文字 → 在线翻译 → 自动以文本注释插入到**所选文字下方**（默认），整段译文可用 `Ctrl+Z` 一次撤销；
+- 自动判断翻译方向：英文 → 简体中文；选中文字本身含中文时 → 英文；可在配置里改成其他目标语言；
+- 插件菜单会多出一项「PdfTranslate：翻译 PDF 选中文本（说明）」，点开可查看按钮注入状态、配置文件路径和使用说明。
+
+### 使用步骤
+
+1. 打开带 PDF 背景的页面，选「选择线性 PDF 文本」工具（装了 ExcalidrawKeys 时直接按 `W`，或用工具栏里的 PDF 文本选择工具），在页面上拖选要翻译的文字；
+2. 出现 PDF 文本选择小浮窗后，点击底部新增的 **「译」** 按钮；
+3. 稍等 1–2 秒，译文以多行文本注释形式出现在所选文字的下方。
+
+### 安装
+
+把 `PdfTranslate` 文件夹整个复制到插件目录（与 `ExcalidrawKeys` 并列即可），正确结构为 `plugins/PdfTranslate/plugin.ini` 与 `plugins/PdfTranslate/main.lua`：
+
+```powershell
+New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\xournalpp\plugins" | Out-Null
+Copy-Item -Recurse .\PdfTranslate "$env:LOCALAPPDATA\xournalpp\plugins\"
+```
+
+然后**完全退出并重新启动 Xournal++**；在「插件 → 插件管理器」确认 `PdfTranslate` 已启用。
+
+### 配置（可选）
+
+参考 `PdfTranslate/config.example.lua`，复制为同目录的 `PdfTranslate/config.lua`（已被 `.gitignore` 忽略，不会提交到仓库），可调整：目标语言 `targetLang`、语言对 `langpair`、字体 `fontName` / 字号 `fontSize` / 颜色 `color`、译文与原文间距 `gap`、折行右边距 `rightMargin`、行距 `lineHeightFactor`、超时 `timeoutSec`、单次分块字节数 `maxChunkBytes`、curl 路径 `curlPath`。
+
+### 说明与限制
+
+- **翻译服务**：默认使用免 Key 的公开接口 MyMemory（非官方接口）：匿名约 5000 字符/天，单次请求 ≤ 500 字节（插件会自动按句切块分批翻译）；超量或接口异常时会弹窗提示原因，不会修改文档。后续可扩展接入百度 / 腾讯云 / 大模型 API。
+- **选区文字读取方式**：Xournal++ 未向插件开放 PDF 选区文本/坐标接口，插件改为触发浮窗自带的「复制」按钮来把选中文字写入剪贴板再读取，因此点击「译」后**小浮窗会关闭、选区会取消**（属于预期行为）。
+- **译文排版**：Xournal++ 的文本元素是单行的，译文按页宽估算折行后拆成多个文本框插入；中文输出会自动选用系统里的 CJK 字体（微软雅黑 / 黑体 / 宋体等），字号与颜色默认跟随文字工具；整段译文为同一个撤销组。
+- **仅支持有 PDF 背景的页面**；不支持加密 PDF。
+- **定位方式**：选区→页面坐标的换算按 Xournal++ 1.3.8 的 `Layout::layoutPages()` 复算，支持默认单栏 / 网格布局（含常见缩放、边距设置）；成对页、无限滚动画布等特殊布局可能偏差。
+- **版本依赖**：依赖 1.3.8 的控件名（`pdfFloatingToolGrid` 等）与 `app.addTexts` 接口，升级 Xournal++ 后若注入失效需重新适配。与 ExcalidrawKeys 一样，目前只在 **Windows 11 + Xournal++ 1.3.8** 实测。
 
 ## 致谢与许可
 
