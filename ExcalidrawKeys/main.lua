@@ -96,6 +96,8 @@ local function toolActionFromType(toolType)
     put(C.Tool_selectMultiLayerRect, "ACTION_TOOL_SELECT_MULTILAYER_RECT")
     put(C.Tool_selectMultiLayerRegion, "ACTION_TOOL_SELECT_MULTILAYER_REGION")
     put(C.Tool_selectObject, "ACTION_TOOL_SELECT_OBJECT")
+    put(C.Tool_selectPdfTextLinear, "ACTION_TOOL_SELECT_PDF_TEXT_LINEAR")
+    put(C.Tool_selectPdfTextRect, "ACTION_TOOL_SELECT_PDF_TEXT_RECT")
     put(C.Tool_hand, "ACTION_TOOL_HAND")
     put(C.Tool_verticalSpace, "ACTION_TOOL_VERTICAL_SPACE")
     put(C.Tool_laserPointerPen, "ACTION_TOOL_LASER_POINTER_PEN")
@@ -241,6 +243,13 @@ end
 
 function toolLaser()
     chooseTool("ACTION_TOOL_LASER_POINTER_PEN")
+end
+
+-- W: Xournal++'s "Select Linear PDF Text" tool. It selects text from the PDF
+-- background (to copy, highlight, underline or strike through), so it only
+-- does something on pages that have a PDF background.
+function toolPdfTextLinear()
+    chooseTool("ACTION_TOOL_SELECT_PDF_TEXT_LINEAR")
 end
 
 -- H: toggle Hand. Entering Hand remembers the previous tool; pressing H again
@@ -412,6 +421,7 @@ local TEXTS = {
             "  H        抓手（再按一次返回原工具）",
             "  Space    按住进入抓手，松开返回原工具（画布内）",
             "  K        激光笔",
+            "  W        选择线性 PDF 文本（仅 PDF 背景页）",
             "",
             "编辑与视图:",
             "  Ctrl+A        全选",
@@ -447,6 +457,7 @@ local TEXTS = {
             "  H        Hand (press again to return to previous tool)",
             "  Space    Hold for Hand, release to return to previous tool (on canvas)",
             "  K        Laser pointer",
+            "  W        Select Linear PDF Text (PDF background pages only)",
             "",
             "Edit & View:",
             "  Ctrl+A        Select all",
@@ -507,6 +518,7 @@ local SHORTCUTS = {
     { "eraser", "toolEraser", { "e", "0" }, { zh = "橡皮擦 Eraser (E / 0)", en = "Eraser (E / 0)" } },
     { "hand", "toolHand", { "h" }, { zh = "抓手 Hand (H，再按返回)", en = "Hand (H, press again to return)" } },
     { "laser", "toolLaser", { "k" }, { zh = "激光笔 Laser (K)", en = "Laser Pointer (K)" } },
+    { "pdf-text-linear", "toolPdfTextLinear", { "w" }, { zh = "选择线性 PDF 文本 (W)", en = "Select Linear PDF Text (W)" } },
     { "select-all", "editSelectAll", { "<Ctrl>a" }, { zh = "全选 Select All (Ctrl+A)", en = "Select All (Ctrl+A)" } },
     { "delete", "editDelete", { "Delete", "BackSpace" }, { zh = "删除 Delete (Delete / BackSpace)", en = "Delete (Delete / BackSpace)" } },
     { "zoom-100", "zoomReset", { "<Ctrl>0" }, { zh = "缩放 100% (Ctrl+0)", en = "Zoom 100% (Ctrl+0)" } },
@@ -598,6 +610,7 @@ local VIEW_KEY_CALLBACKS = {
     ["h"] = "toolHand", ["H"] = "toolHand",
     ["k"] = "toolLaser", ["K"] = "toolLaser",
     ["l"] = "toolLine", ["L"] = "toolLine",
+    ["w"] = "toolPdfTextLinear", ["W"] = "toolPdfTextLinear",
     ["0"] = "toolEraser",
     ["1"] = "toolSelect",
     ["2"] = "toolRect",

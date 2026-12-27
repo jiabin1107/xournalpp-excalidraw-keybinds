@@ -8,7 +8,7 @@ This plugin is an enhanced version of [AdityaDotEnv/xournalpp-excalidraw-keybind
 
 | Item | Details |
 | --- | --- |
-| Plugin version | `2.6` |
+| Plugin version | `2.7` |
 | Tested with | Xournal++ `1.3.8` (uses bundled Lua 5.5 + LuaGObject) |
 | Tested environment | **Windows 11 only**; Linux / macOS and other versions are untested |
 | License | [MIT](./LICENSE) |
@@ -46,6 +46,7 @@ This plugin is an enhanced version of [AdityaDotEnv/xournalpp-excalidraw-keybind
 | `H` | Hand (press again to restore previous tool) | Hand tool |
 | `Space` (hold) | Temporarily switch to Hand; release restores the previous tool | Hand tool (temporary) |
 | `K` | Laser pointer | Laser pointer (pen) |
+| `W` | Select Linear PDF Text | Select Linear PDF Text (PDF background pages only; selects PDF text line by line to copy / highlight / underline / strike through) |
 
 ### Editing & View
 
