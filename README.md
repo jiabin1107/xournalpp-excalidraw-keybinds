@@ -11,7 +11,7 @@
 | 插件 | 功能 |
 | --- | --- |
 | **ExcalidrawKeys**（下文主体） | Excalidraw 风格快捷键：字母 / 数字工具键、按住 `Space` 临时抓手、画布级按键拦截等 |
-| **PdfTranslate**（见下文 PdfTranslate 章节） | 在 PDF 文本选择小浮窗里增加「译」按钮，把选中的 PDF 文字翻译并插入到下方 |
+| **PdfTranslate**（见下文 PdfTranslate 章节） | 在 PDF 文本选择小浮窗里增加「译」按钮；支持 MyMemory / 大模型翻译、预览后再插入、自定义样式与插入位置 |
 
 | 项目 | 说明 |
 | --- | --- |
@@ -173,20 +173,37 @@ xournalpp-excalidraw-keybinds/
 
 ## PdfTranslate（PDF 选词翻译）
 
-独立插件，位于 `PdfTranslate/`（版本 `0.1.0`），与 ExcalidrawKeys **互不依赖**——不装 ExcalidrawKeys 也能用（只是没有 `W` 键，需要从工具栏选 PDF 文本选择工具）。
+独立插件，位于 `PdfTranslate/`（版本 `0.2.0`），与 ExcalidrawKeys **互不依赖**——不装 ExcalidrawKeys 也能用（只是没有 `W` 键，需要从工具栏选 PDF 文本选择工具）。
 
 ### 功能
 
 - 在 Xournal++ 自带的 **PDF 文本选择悬浮小窗**（复制 / 高亮 / 下划线 / 删除线 / 切换线性与矩形选区）底部，追加一个整行宽的 **「译」** 按钮；
-- 点击「译」：读取选中的 PDF 文字 → 在线翻译 → 自动以文本注释插入到**所选文字下方**（默认），整段译文可用 `Ctrl+Z` 一次撤销；
-- 自动判断翻译方向：英文 → 简体中文；选中文字本身含中文时 → 英文；可在配置里改成其他目标语言；
-- 插件菜单会多出一项「PdfTranslate：翻译 PDF 选中文本（说明）」，点开可查看按钮注入状态、配置文件路径和使用说明。
+- **两种翻译引擎**：免费的 MyMemory（免 Key）或 **OpenAI 兼容大模型接口**（DeepSeek、OpenAI、硅基流动、通义等），在插件菜单里切换并填写 Base URL / 模型 / API Key；
+- **是否插入可选**：默认翻译后直接插入；关闭「自动插入」后先弹出预览，由你选择 **插入到页面 / 复制 / 关闭**；
+- **插入位置可选**：默认在**所选文字正下方**（左对齐选区左边缘）；也可切换为「页面左边距」（纵向仍在选区下方）；
+- **完整自定义样式**：字体（已安装字体列表）、字号、颜色（`#RRGGBB`），也可一键跟随文字工具样式；
+- 插件菜单提供 **「PdfTranslate：设置…」** 与 **「PdfTranslate：使用说明」** 两项；
+- 自动判断方向：英文 → 目标语言（默认简体中文）；选中文字含中文且目标为中文时 → 英文；
+- 整段译文为同一个撤销组，`Ctrl+Z` 一次撤销。
 
 ### 使用步骤
 
-1. 打开带 PDF 背景的页面，选「选择线性 PDF 文本」工具（装了 ExcalidrawKeys 时直接按 `W`，或用工具栏里的 PDF 文本选择工具），在页面上拖选要翻译的文字；
-2. 出现 PDF 文本选择小浮窗后，点击底部新增的 **「译」** 按钮；
-3. 稍等 1–2 秒，译文以多行文本注释形式出现在所选文字的下方。
+1. 打开带 PDF 背景的页面，选「选择线性 PDF 文本」工具（装了 ExcalidrawKeys 时按 `W`，或用工具栏里的工具），拖选要翻译的文字；
+2. 出现小浮窗后点击底部 **「译」**；
+3. 默认 1–2 秒后译文出现在所选文字正下方；若关闭了自动插入，会先弹出预览，再选择是否插入。
+
+### 大模型设置（菜单）
+
+1. 点菜单 **插件 → PdfTranslate：设置…**；
+2. 「翻译引擎」选 **大模型（OpenAI 兼容）**，填写：
+   - **Base URL**：默认 `https://api.deepseek.com/v1`（填到 `/v1` 即可，插件自动补 `/chat/completions`；直接填完整地址也可以）；
+   - **模型**：默认 `deepseek-chat`；
+   - **API Key**：密码框输入，可勾选「显示」核对；
+   - **目标语言**：默认 `zh-CN`，可改 `en`、`ja` 等；
+3. 可点 **测试连接** 验证，成功会在窗口内显示返回译文；
+4. 按需设置「自动插入」「插入位置」「样式」，点 **保存** 立即生效，无需重启。
+
+> **API Key 安全**：Key 只保存在本地 `PdfTranslate/preferences.lua`（明文，已加入 `.gitignore`，不会提交到仓库）；插件发送请求时把 Key 写入临时 curl 配置文件，不出现在进程命令行，请求结束即删除。设置窗口和帮助里也会显示该路径。
 
 ### 安装
 
@@ -199,18 +216,23 @@ Copy-Item -Recurse .\PdfTranslate "$env:LOCALAPPDATA\xournalpp\plugins\"
 
 然后**完全退出并重新启动 Xournal++**；在「插件 → 插件管理器」确认 `PdfTranslate` 已启用。
 
-### 配置（可选）
+### 配置优先级
 
-参考 `PdfTranslate/config.example.lua`，复制为同目录的 `PdfTranslate/config.lua`（已被 `.gitignore` 忽略，不会提交到仓库），可调整：目标语言 `targetLang`、语言对 `langpair`、字体 `fontName` / 字号 `fontSize` / 颜色 `color`、译文与原文间距 `gap`、折行右边距 `rightMargin`、行距 `lineHeightFactor`、超时 `timeoutSec`、单次分块字节数 `maxChunkBytes`、curl 路径 `curlPath`。
+`默认值 → config.lua（手写，可选）→ preferences.lua（设置窗口生成，优先级最高）`。
+
+- 推荐直接用设置窗口，它会写 `preferences.lua`，不会覆盖你手写的 `config.lua`；
+- 两个文件都被 `.gitignore` 忽略；
+- 字段说明见 `PdfTranslate/config.example.lua`（`provider`、`llmBaseUrl`、`llmModel`、`llmApiKey`、`autoInsert`、`positionMode`、`fontName`/`fontSize`/`color` 等）。
 
 ### 说明与限制
 
-- **翻译服务**：默认使用免 Key 的公开接口 MyMemory（非官方接口）：匿名约 5000 字符/天，单次请求 ≤ 500 字节（插件会自动按句切块分批翻译）；超量或接口异常时会弹窗提示原因，不会修改文档。后续可扩展接入百度 / 腾讯云 / 大模型 API。
-- **选区文字读取方式**：Xournal++ 未向插件开放 PDF 选区文本/坐标接口，插件改为触发浮窗自带的「复制」按钮来把选中文字写入剪贴板再读取，因此点击「译」后**小浮窗会关闭、选区会取消**（属于预期行为）。
-- **译文排版**：Xournal++ 的文本元素是单行的，译文按页宽估算折行后拆成多个文本框插入；中文输出会自动选用系统里的 CJK 字体（微软雅黑 / 黑体 / 宋体等），字号与颜色默认跟随文字工具；整段译文为同一个撤销组。
-- **仅支持有 PDF 背景的页面**；不支持加密 PDF。
-- **定位方式**：选区→页面坐标的换算按 Xournal++ 1.3.8 的 `Layout::layoutPages()` 复算，支持默认单栏 / 网格布局（含常见缩放、边距设置）；成对页、无限滚动画布等特殊布局可能偏差。
-- **版本依赖**：依赖 1.3.8 的控件名（`pdfFloatingToolGrid` 等）与 `app.addTexts` 接口，升级 Xournal++ 后若注入失效需重新适配。与 ExcalidrawKeys 一样，目前只在 **Windows 11 + Xournal++ 1.3.8** 实测。
+- **MyMemory**：免 Key 公开接口（非官方），匿名约 5000 字符/天，单次 ≤ 500 字节，插件按句切块；超量或异常会弹窗提示，不改文档；
+- **大模型**：选中文本整段一次请求，超过 `llmMaxInputChars`（默认 12000 字符）会提示缩短选区，不静默截断；接口报错（如 Key 无效、余额不足）会显示返回的错误信息；
+- **选区文字读取**：Xournal++ 未向插件开放 PDF 选区文本/坐标接口，插件通过触发浮窗自带的「复制」按钮读取剪贴板，因此点击「译」后**小浮窗会关闭、选区会取消**（预期副作用）；
+- **译文排版**：Xournal++ 文本元素是单行的，译文按可用宽度折行成多个文本框；Xournal++ 文本不支持粗体和斜体，设置里也不提供这两项；
+- **仅支持有 PDF 背景的页面**；不支持加密 PDF；
+- **定位**：选区→页面坐标换算按 Xournal++ 1.3.8 的 `Layout::layoutPages()` 复算，支持默认单栏 / 网格布局；成对页、无限滚动等特殊布局可能偏差；
+- **版本依赖**：依赖 1.3.8 的控件名（`pdfFloatingToolGrid` 等）、`app.addTexts` 与 `Gtk.Dialog`；仅 **Windows 11 + Xournal++ 1.3.8** 实测。
 
 ## 致谢与许可
 

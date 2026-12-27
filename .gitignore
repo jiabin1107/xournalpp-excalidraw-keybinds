@@ -1,2 +1,3 @@
 # Local plugin configuration (may contain personal settings/keys)
 PdfTranslate/config.lua
+PdfTranslate/preferences.lua

@@ -4,18 +4,20 @@
 -- popup with Copy / Highlight / Underline / Strikethrough / Toggle selection).
 -- Clicking it:
 --   1. copies the selected PDF text (by triggering the popup's own Copy button),
---   2. translates it with a free, key-less service (MyMemory),
---   3. inserts the translation as text annotations below the selected text.
+--   2. translates it with MyMemory (free) or an OpenAI-compatible LLM,
+--   3. inserts the translation below the selected text, or shows a preview
+--      first (configurable), with custom font / size / colour.
 --
--- Optional config: create `config.lua` next to this file, e.g. copied from
--- config.example.lua. No API key is needed for the default service; if a key
--- is ever added later, keep config.lua out of version control.
+-- Settings can be changed from the plugin menu (`PdfTranslate: Settings...`),
+-- which writes the local `preferences.lua` next to this file. `config.lua`
+-- (see config.example.lua) is still read as a lower-priority hand-written
+-- layer. Both files are ignored by git because they may contain an API key.
 
 -- LuaGObject typelib tables, filled in initUi().
 local Gio, Gtk, Gdk, GLib
 
 local M = {
-    _version = "0.1.0",
+    _version = "0.2.0",
     _language = nil,
     _grid = nil,
     _translateButton = nil,
@@ -26,6 +28,10 @@ local M = {
     _busy = false,
     _lastError = nil,
     _configPath = nil,
+    _preferencesPath = nil,
+    _window = nil,
+    _settingsDialog = nil,
+    _previewDialog = nil,
     _injected = false,
     _started = false,
 }
@@ -33,18 +39,39 @@ local M = {
 -- ===== Default configuration =====
 
 local DEFAULT_CONFIG = {
-    provider = "mymemory",
+    provider = "mymemory", -- "mymemory" | "llm"
     langpair = "auto", -- "auto" or e.g. "en|zh-CN"
     targetLang = "zh-CN",
+
+    -- OpenAI-compatible LLM endpoint (used when provider == "llm").
+    llmBaseUrl = "https://api.deepseek.com/v1",
+    llmModel = "deepseek-chat",
+    llmApiKey = "",
+    llmTimeoutSec = 60,
+    llmMaxInputChars = 12000,
+
+    -- Insertion behaviour.
+    autoInsert = true,       -- false = show a preview first and let the user decide
+    positionMode = "below",  -- "below" = below the selection | "pageLeft" = page left margin
+    pageMarginLeft = 28,     -- left margin used by positionMode == "pageLeft"
+
+    -- Style. Empty fontName / fontSize 0 / nil color follow the text tool.
     fontName = "", -- "" = automatic (text-tool font, or a CJK font for Chinese output)
     fontSize = 0,  -- 0 = use the text tool font size
-    color = nil,   -- nil = use the text tool color
+    color = nil,   -- nil = use the text tool color, otherwise 0xRRGGBB
     gap = 10,      -- page units between the selected text and the translation
     rightMargin = 28, -- page units kept free on the right when wrapping
     lineHeightFactor = 1.35,
     timeoutSec = 10,
     maxChunkBytes = 450,
-    curlPath = "C:\\Windows\\System32\\curl.exe",
+    curlPath = "C:////Windows////System32////curl.exe",
+}
+
+local PREFERENCE_KEYS = {
+    "provider", "targetLang", "langpair",
+    "llmBaseUrl", "llmModel", "llmApiKey", "llmTimeoutSec", "llmMaxInputChars",
+    "autoInsert", "positionMode", "pageMarginLeft", "gap", "rightMargin",
+    "fontName", "fontSize", "color", "lineHeightFactor",
 }
 
 local function shallowCopy(src)
@@ -67,28 +94,95 @@ local function pluginDir()
     return path:match("^(.*)[/\\][^/\\]*$")
 end
 
+local function loadLuaTable(path)
+    local file = io.open(path, "r")
+    if not file then
+        return nil
+    end
+    file:close()
+    local chunk = loadfile(path)
+    if not chunk then
+        return nil
+    end
+    local ok, value = pcall(chunk)
+    if ok and type(value) == "table" then
+        return value
+    end
+    return nil
+end
+
 local function loadConfig()
     local dir = pluginDir()
     if not dir then
         return
     end
-    local path = dir .. "/config.lua"
-    M._configPath = path
-    local file = io.open(path, "r")
-    if not file then
-        return
-    end
-    file:close()
-    local chunk = loadfile(path)
-    if not chunk then
-        return
-    end
-    local ok, user = pcall(chunk)
-    if ok and type(user) == "table" then
+    -- Layer order: defaults -> config.lua (hand-written) -> preferences.lua
+    -- (written by the settings dialog, higher priority).
+    M._configPath = dir .. "/config.lua"
+    local user = loadLuaTable(M._configPath)
+    if user then
         for k, v in pairs(user) do
             CONFIG[k] = v
         end
     end
+    M._preferencesPath = dir .. "/preferences.lua"
+    local prefs = loadLuaTable(M._preferencesPath)
+    if prefs then
+        for k, v in pairs(prefs) do
+            CONFIG[k] = v
+        end
+        -- color has no on-disk representation when it follows the Text tool,
+        -- so an omitted value must clear a colour coming from config.lua.
+        CONFIG.color = prefs.color
+    end
+end
+
+local function luaLiteralValue(value)
+    local kind = type(value)
+    if kind == "string" then
+        return string.format("%q", value)
+    elseif kind == "number" then
+        if math.type and math.type(value) == "integer" then
+            return string.format("%d", value)
+        end
+        return tostring(value)
+    elseif kind == "boolean" then
+        return value and "true" or "false"
+    end
+    return "nil"
+end
+
+-- Persist only the settings managed by the settings dialog. config.lua is
+-- never rewritten, so hand-written comments and extra options survive.
+local function savePreferences(overrides)
+    local path = M._preferencesPath
+    if not path then
+        return false, "preferences path unavailable"
+    end
+    local lines = {
+        "-- Generated by the PdfTranslate settings dialog.",
+        "-- This file is local only (ignored by git). It may contain an API key.",
+        "return {",
+    }
+    for _, key in ipairs(PREFERENCE_KEYS) do
+        local value
+        if overrides ~= nil then
+            value = overrides[key]
+        else
+            value = CONFIG[key]
+        end
+        if value ~= nil then
+            lines[#lines + 1] = string.format("    %s = %s,", key, luaLiteralValue(value))
+        end
+    end
+    lines[#lines + 1] = "}"
+    local file, err = io.open(path, "w")
+    if not file then
+        return false, tostring(err)
+    end
+    file:write(table.concat(lines, "\n") .. "\n")
+    file:close()
+    return true, nil
 end
 
 -- ===== Localization (follows Xournal++ UI language) =====
@@ -183,56 +277,170 @@ end
 
 local STRINGS = {
     zh = {
-        menuHelp = "PdfTranslate：翻译 PDF 选中文本（说明）",
+        menuSettings = "PdfTranslate：设置…",
+        menuHelp = "PdfTranslate：使用说明",
         buttonLabel = "译",
-        buttonTooltip = "翻译选中文本并插入到下方（PdfTranslate）",
+        buttonTooltip = "翻译选中文本（PdfTranslate）",
         ok = "好的",
+        cancel = "取消",
+        save = "保存",
+        saveFailed = "保存设置失败：",
         helpTitle = "PdfTranslate 使用说明",
         helpBody = table.concat({
             "PdfTranslate 使用说明",
             "",
             "1. 用「选择线性 PDF 文本」工具（装 ExcalidrawKeys 时按 W）在 PDF 背景上拖选文字，直到出现小浮窗。",
             "2. 点击小浮窗里新增的「译」按钮。",
-            "3. 稍等片刻，译文会以文本注释形式插入到所选文字的下方（默认）。",
+            "3. 默认稍等片刻，译文会插入到所选文字正下方；关闭「自动插入」时会先弹出预览，由你选择插入、复制或关闭。",
+            "",
+            "翻译服务：",
+            "· 在菜单「PdfTranslate：设置…」里切换「MyMemory（免费）」或「大模型（OpenAI 兼容）」。",
+            "· 大模型可填 Base URL、模型名、API Key，支持 DeepSeek / OpenAI / 硅基流动 / 通义等兼容接口。",
+            "· API Key 只以明文保存在本地 preferences.lua（已被 .gitignore 忽略），不会进入仓库。",
+            "",
+            "插入位置与样式：",
+            "· 位置可选「所选文字正下方」（默认，左对齐选区）或「页面左边距」。",
+            "· 字体、字号、颜色可跟随文字工具，也可在设置里自定义；Xournal++ 文本不支持粗体/斜体。",
             "",
             "说明：",
-            "· 翻译使用免费免 Key 的 MyMemory 接口（网页公开接口，非官方，可能限流或失效）。",
             "· 点击「译」会调用浮窗自带的复制按钮读取选中文字，因此小浮窗会关闭、选区会取消。",
             "· 译文按页面文字拆成多行文本框，可用 Ctrl+Z 一次撤销整段。",
-            "· 配置文件（可选）：在插件目录放置 config.lua，参考 config.example.lua。",
+            "· 配置文件：config.lua（手写，可选）优先级低于设置窗口生成的 preferences.lua。",
             "· 不支持加密 PDF；仅在本页有 PDF 背景时有效。",
         }, "\n"),
+        settingsTitle = "PdfTranslate 设置",
+        sectionService = "翻译服务",
+        providerLabel = "翻译引擎",
+        providerMyMemory = "MyMemory（免费，无需 Key）",
+        providerLLM = "大模型（OpenAI 兼容）",
+        baseUrlLabel = "Base URL",
+        modelLabel = "模型",
+        apiKeyLabel = "API Key",
+        showKeyLabel = "显示",
+        apiKeyHint = "API Key 仅以明文保存在本地 preferences.lua，不会提交到仓库。",
+        targetLangLabel = "目标语言",
+        testButton = "测试连接",
+        testing = "正在测试…",
+        testNoLlm = "请先选择「大模型（OpenAI 兼容）」再测试。",
+        testOk = "连接成功，返回译文：",
+        testFail = "连接失败：",
+        sectionInsert = "插入行为",
+        autoInsertLabel = "翻译后自动插入页面（关闭则先预览）",
+        positionLabel = "插入位置",
+        positionBelow = "所选文字正下方（左对齐选区）",
+        positionPageLeft = "页面左边距（纵向仍在选区下方）",
+        leftMarginLabel = "左边距（页面单位）",
+        gapLabel = "译文与选区底部间距",
+        rightMarginLabel = "页面右边距",
+        sectionStyle = "译文样式",
+        followStyleLabel = "跟随文字工具样式（字体 / 字号 / 颜色）",
+        fontLabel = "字体",
+        fontSizeLabel = "字号",
+        colorLabel = "颜色",
+        colorHint = "#RRGGBB；留空则跟随文字工具颜色",
+        styleNote = "注：Xournal++ 文本不支持粗体 / 斜体。",
+        errKey = "使用大模型时，API Key 不能为空。",
+        errBase = "使用大模型时，Base URL 不能为空，且应以 http:// 或 https:// 开头。",
+        errModel = "使用大模型时，模型名不能为空。",
+        errTarget = "目标语言不能为空。",
+        errNumber = "左边距、间距、右边距必须是大于等于 0 的数字。",
+        errFont = "自定义样式时，请选择字体，并将字号设在 6–72 之间。",
+        errColor = "颜色格式应为 #RRGGBB（例如 #1A73E8），或留空跟随文字工具。",
+        previewTitle = "翻译结果 — 选择是否插入",
+        previewHint = "确认无误后点击「插入到页面」，或复制 / 关闭。",
+        previewInsert = "插入到页面",
+        previewCopy = "复制",
+        previewCopied = "已复制",
+        previewClose = "关闭",
         msgNoText = "没有读到选中的文字。\n请先用「选择线性 PDF 文本」工具拖选一段 PDF 文字，再点击小窗里的「译」。",
         msgNoRect = "无法确定选区在页面中的位置，已取消插入。\n（当前仅支持常规单栏/网格页面布局）",
         msgBusy = "正在翻译，请稍候…",
         msgErrPrefix = "翻译失败：",
         msgInsertPrefix = "插入译文失败：",
+        msgTooLong = "选中的文字太长（超过 %d 个字符），请缩短选区后重试。",
     },
     en = {
-        menuHelp = "PdfTranslate: Translate selected PDF text (help)",
+        menuSettings = "PdfTranslate: Settings...",
+        menuHelp = "PdfTranslate: Help",
         buttonLabel = "译",
-        buttonTooltip = "Translate selected text and insert below (PdfTranslate)",
+        buttonTooltip = "Translate selected text (PdfTranslate)",
         ok = "OK",
+        cancel = "Cancel",
+        save = "Save",
+        saveFailed = "Could not save settings: ",
         helpTitle = "PdfTranslate Help",
         helpBody = table.concat({
             "PdfTranslate Help",
             "",
             "1. Use the Select Linear PDF Text tool (press W if ExcalidrawKeys is installed) to drag-select text on a PDF background until the small popup appears.",
             "2. Click the new \"译\" button in the popup.",
-            "3. After a moment the translation is inserted as text annotations below the selected text (default).",
+            "3. By default the translation is inserted below the selected text. With \"auto insert\" off, a preview first lets you insert, copy or close.",
+            "",
+            "Translation service:",
+            "- In the menu \"PdfTranslate: Settings...\", choose MyMemory (free) or an OpenAI-compatible LLM.",
+            "- The LLM option accepts a Base URL, model name and API key (DeepSeek / OpenAI / SiliconFlow / Qwen-compatible endpoints etc.).",
+            "- The API key is stored in plain text only in the local preferences.lua (ignored by git) and never committed.",
+            "",
+            "Position and style:",
+            "- Position is either \"below the selected text\" (default, left-aligned with the selection) or the page-left margin.",
+            "- Font, size and colour can follow the Text tool or be customised. Xournal++ text has no bold/italic.",
             "",
             "Notes:",
-            "- Translation uses the free key-less MyMemory web API (unofficial, may be rate-limited or change).",
             "- Clicking \"译\" triggers the popup's own Copy button to read the selected text, so the popup closes and the selection is cleared.",
             "- The translation is split into one text annotation per line; Ctrl+Z undoes the whole block in one step.",
-            "- Optional config: place config.lua in the plugin folder (see config.example.lua).",
+            "- config.lua (optional, hand-written) has lower priority than preferences.lua written by the settings dialog.",
             "- Encrypted PDFs are not supported; the page needs a PDF background.",
         }, "\n"),
+        settingsTitle = "PdfTranslate Settings",
+        sectionService = "Translation service",
+        providerLabel = "Engine",
+        providerMyMemory = "MyMemory (free, no key)",
+        providerLLM = "LLM (OpenAI-compatible)",
+        baseUrlLabel = "Base URL",
+        modelLabel = "Model",
+        apiKeyLabel = "API key",
+        showKeyLabel = "Show",
+        apiKeyHint = "The API key is stored in plain text in the local preferences.lua and is never committed.",
+        targetLangLabel = "Target language",
+        testButton = "Test connection",
+        testing = "Testing...",
+        testNoLlm = "Select \"LLM (OpenAI-compatible)\" first to test.",
+        testOk = "Connection OK, returned: ",
+        testFail = "Connection failed: ",
+        sectionInsert = "Insertion",
+        autoInsertLabel = "Insert into the page automatically (off = preview first)",
+        positionLabel = "Position",
+        positionBelow = "Below the selected text (left-aligned)",
+        positionPageLeft = "Page left margin (still below the selection)",
+        leftMarginLabel = "Left margin (page units)",
+        gapLabel = "Gap below selection",
+        rightMarginLabel = "Right margin",
+        sectionStyle = "Translation style",
+        followStyleLabel = "Follow the Text tool style (font / size / colour)",
+        fontLabel = "Font",
+        fontSizeLabel = "Size",
+        colorLabel = "Colour",
+        colorHint = "#RRGGBB; empty = follow the Text tool colour",
+        styleNote = "Note: Xournal++ text does not support bold or italic.",
+        errKey = "An API key is required when using an LLM.",
+        errBase = "Base URL is required and must start with http:// or https://.",
+        errModel = "Model name is required when using an LLM.",
+        errTarget = "Target language cannot be empty.",
+        errNumber = "Left margin, gap and right margin must be numbers >= 0.",
+        errFont = "For a custom style, pick a font and set size between 6 and 72.",
+        errColor = "Colour must be #RRGGBB (e.g. #1A73E8), or empty to follow the Text tool.",
+        previewTitle = "Translation - choose whether to insert",
+        previewHint = "Click \"Insert into page\", or copy / close.",
+        previewInsert = "Insert into page",
+        previewCopy = "Copy",
+        previewCopied = "Copied",
+        previewClose = "Close",
         msgNoText = "No selected text was read.\nDrag-select some PDF text with Select Linear PDF Text first, then click \"译\" in the popup.",
         msgNoRect = "Could not locate the selection on the page; insertion cancelled.\n(Only regular single-column / grid page layouts are supported.)",
         msgBusy = "Translating, please wait...",
         msgErrPrefix = "Translation failed: ",
         msgInsertPrefix = "Inserting the translation failed: ",
+        msgTooLong = "The selected text is too long (over %d characters). Select a shorter passage and try again.",
     },
 }
 
@@ -489,6 +697,190 @@ local function jsonDecode(str)
     return value
 end
 
+local function targetOfLangPair(langpair)
+    return tostring(langpair):match("|([^|]+)$") or "zh-CN"
+end
+
+local cleanTranslation -- defined with the text helpers below
+
+-- ===== JSON encoder (for LLM request bodies) =====
+
+local function jsonEncode(value)
+    local kind = type(value)
+    if value == nil then
+        return "null"
+    elseif kind == "boolean" then
+        return value and "true" or "false"
+    elseif kind == "number" then
+        if value ~= value or value == math.huge or value == -math.huge then
+            return "null"
+        end
+        return tostring(value)
+    elseif kind == "string" then
+        local out = { '"' }
+        for i = 1, #value do
+            local b = value:byte(i)
+            if b == 34 then
+                out[#out + 1] = '\\"'
+            elseif b == 92 then
+                out[#out + 1] = '\\\\'
+            elseif b == 8 then
+                out[#out + 1] = '\\b'
+            elseif b == 12 then
+                out[#out + 1] = '\\f'
+            elseif b == 10 then
+                out[#out + 1] = '\\n'
+            elseif b == 13 then
+                out[#out + 1] = '\\r'
+            elseif b == 9 then
+                out[#out + 1] = '\\t'
+            elseif b < 32 then
+                out[#out + 1] = string.format('\\u%04x', b)
+            else
+                out[#out + 1] = string.char(b)
+            end
+        end
+        out[#out + 1] = '"'
+        return table.concat(out)
+    elseif kind == "table" then
+        local isArray = true
+        local count = 0
+        for k in pairs(value) do
+            count = count + 1
+            if type(k) ~= "number" or k < 1 or k % 1 ~= 0 then
+                isArray = false
+                break
+            end
+        end
+        if isArray and count > 0 then
+            local items = {}
+            for i = 1, count do
+                items[i] = jsonEncode(value[i])
+            end
+            return "[" .. table.concat(items, ",") .. "]"
+        elseif count == 0 then
+            return "{}"
+        end
+        local keys = {}
+        for k in pairs(value) do
+            if type(k) == "string" then
+                keys[#keys + 1] = k
+            end
+        end
+        table.sort(keys)
+        local items = {}
+        for _, k in ipairs(keys) do
+            items[#items + 1] = jsonEncode(k) .. ":" .. jsonEncode(value[k])
+        end
+        return "{" .. table.concat(items, ",") .. "}"
+    end
+    return "null"
+end
+
+-- ===== OpenAI-compatible LLM helpers =====
+
+local function normalizeLLMEndpoint(base)
+    base = trim(base or "")
+    base = base:gsub("/+$", "")
+    if base:match("/chat/completions$") then
+        return base
+    end
+    return base .. "/chat/completions"
+end
+
+local function languageDisplayName(code)
+    local c = tostring(code or ""):lower()
+    if c == "zh" or c == "zh-cn" or c == "zh-hans" or c == "zh-sg" then
+        return "Simplified Chinese"
+    elseif c == "zh-tw" or c == "zh-hk" or c == "zh-hant" then
+        return "Traditional Chinese"
+    elseif c == "en" or c == "en-us" or c == "en-gb" then
+        return "English"
+    elseif c == "ja" or c == "ja-jp" then
+        return "Japanese"
+    elseif c == "ko" or c == "ko-kr" then
+        return "Korean"
+    elseif c == "fr" then
+        return "French"
+    elseif c == "de" then
+        return "German"
+    elseif c == "es" then
+        return "Spanish"
+    elseif c == "ru" then
+        return "Russian"
+    end
+    return code
+end
+
+local function buildLLMPayload(text, langpair, cfg)
+    local target = targetOfLangPair(langpair)
+    local systemPrompt = "You are a translation engine. Translate the user's text into "
+        .. languageDisplayName(target)
+        .. ". Output only the translation, with no explanation, no quotes and no code fences. "
+        .. "Preserve formulas, symbols, numbers, citations and line breaks. "
+        .. "Keep terms that must not be translated unchanged."
+    return {
+        model = cfg.llmModel,
+        messages = {
+            { role = "system", content = systemPrompt },
+            { role = "user", content = text },
+        },
+        temperature = 0.2,
+        stream = false,
+    }
+end
+
+local function cleanLLMOutput(text)
+    text = tostring(text or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
+    text = trim(text)
+    local fenced = text:match("^```[%w_%+%-]*\n(.-)\n```$")
+    if fenced then
+        text = trim(fenced)
+    end
+    return cleanTranslation(text)
+end
+
+local function parseLLMResponse(body, httpStatus)
+    local ok, data = pcall(jsonDecode, body)
+    if not ok or type(data) ~= "table" then
+        local snippet = trim(tostring(body or "")):sub(1, 200)
+        if httpStatus and (httpStatus < 200 or httpStatus >= 300) then
+            return nil, "HTTP " .. tostring(httpStatus) .. (snippet ~= "" and (": " .. snippet) or "")
+        end
+        return nil, "invalid JSON response" .. (snippet ~= "" and (": " .. snippet) or "")
+    end
+    if type(data.error) == "table" then
+        local msg = data.error.message or data.error.msg or data.error.detail
+        if type(msg) == "string" and msg ~= "" then
+            return nil, msg
+        end
+        return nil, "API error (HTTP " .. tostring(httpStatus or "?") .. ")"
+    elseif type(data.error) == "string" and data.error ~= "" then
+        return nil, data.error
+    end
+    local content = nil
+    if type(data.choices) == "table" and type(data.choices[1]) == "table" then
+        local message = data.choices[1].message
+        if type(message) == "table" and type(message.content) == "string" then
+            content = message.content
+        end
+    end
+    if not content or content == "" then
+        local detail = type(data.message) == "string" and data.message
+            or (type(data.msg) == "string" and data.msg or nil)
+        local statusPart = ""
+        if httpStatus and (httpStatus < 200 or httpStatus >= 300) then
+            statusPart = "HTTP " .. tostring(httpStatus) .. ": "
+        end
+        return nil, statusPart .. "unexpected response" .. (detail and (": " .. detail) or "")
+    end
+    local out = cleanLLMOutput(content)
+    if out == "" then
+        return nil, "empty translation"
+    end
+    return out
+end
+
 -- ===== Text preparation =====
 
 local function cleanSourceText(text)
@@ -499,7 +891,7 @@ local function cleanSourceText(text)
     return trim(text)
 end
 
-local function cleanTranslation(text)
+cleanTranslation = function(text)
     text = text:gsub("\r\n", "\n"):gsub("\r", "\n")
     text = text:gsub("[ \t]+", " ")
     text = text:gsub(" *\n+ *", "\n")
@@ -530,10 +922,6 @@ local function chooseLangPair(text, cfg)
         return "zh-CN|" .. target
     end
     return "en|" .. target
-end
-
-local function targetOfLangPair(langpair)
-    return tostring(langpair):match("|([^|]+)$") or "zh-CN"
 end
 
 local function joinSeparator(langpair)
@@ -1029,11 +1417,21 @@ local function selectionAnchor()
     end
     local page = getDocStructure()
     local pageWidth = (page and page.pages[pageIndex] and tonumber(page.pages[pageIndex].pageWidth)) or 595.28
+    local pageHeight = (page and page.pages[pageIndex] and tonumber(page.pages[pageIndex].pageHeight)) or 841.89
+    local selLeft = math.min(pxLeft, pxRight)
+    local selTop = math.min(pyTop, pyBottom)
+    local selBottom = math.max(pyTop, pyBottom)
     return {
         pageIndex = pageIndex,
-        x = math.min(pxLeft, pxRight),
-        y = math.max(pyTop, pyBottom),
+        selLeft = selLeft,
+        selTop = selTop,
+        selRight = math.max(pxLeft, pxRight),
+        selBottom = selBottom,
+        -- Legacy fields kept for convenience: x/y = selection bottom-left.
+        x = selLeft,
+        y = selBottom,
         pageWidth = pageWidth,
+        pageHeight = pageHeight,
     }
 end
 
@@ -1169,12 +1567,12 @@ local function translateText(text, callback)
         )
         curlGet(url, tonumber(cfg.timeoutSec) or 10, function(ok, body, err)
             if not ok then
-                callback(false, nil, err)
+                callback(false, nil, nil, err)
                 return
             end
             local translated, perr = parseMyMemory(body)
             if not translated then
-                callback(false, nil, perr)
+                callback(false, nil, nil, perr)
                 return
             end
             results[#results + 1] = translated
@@ -1182,6 +1580,213 @@ local function translateText(text, callback)
         end)
     end
     nextChunk()
+end
+
+local function curlConfigQuote(value)
+    local s = tostring(value or "")
+    s = s:gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("[\r\n]", " ")
+    return '"' .. s .. '"'
+end
+
+local function writeWholeFile(path, content)
+    local f, err = io.open(path, "w")
+    if not f then
+        return false, tostring(err)
+    end
+    f:write(content)
+    f:close()
+    return true, nil
+end
+
+local function parseHttpStatus(headers)
+    if type(headers) ~= "string" then
+        return nil
+    end
+    local last = nil
+    for line in headers:gmatch("[^\r\n]+") do
+        local code = line:match("^HTTP/%d[%d%.]*%s+(%d%d%d)")
+        if code then
+            last = tonumber(code)
+        end
+    end
+    return last
+end
+
+-- POST JSON with curl. The URL, Authorization header (API key) and body path
+-- are written to a temporary curl config / body file so the API key never
+-- appears on the process command line. All temporary files are removed as
+-- soon as the request finishes, fails or times out.
+local function curlPostJSON(url, headers, body, timeoutSec, callback)
+    local tmpdir = os.getenv("TEMP") or os.getenv("TMP") or "."
+    tmpdir = tmpdir:gsub("\\", "/"):gsub("/+$", "")
+    M._requestSeq = (M._requestSeq or 0) + 1
+    local base = string.format("%s/xpp_pdf_llm_%d_%d", tmpdir, M._requestSeq, os.time())
+    local cfgPath = base .. ".cfg"
+    local bodyPath = base .. ".body"
+    local outPath = base .. ".out"
+    local headerPath = base .. ".hdr"
+    local errPath = base .. ".err"
+
+    local configLines = {
+        "url = " .. curlConfigQuote(url),
+        'request = "POST"',
+    }
+    for _, h in ipairs(headers or {}) do
+        configLines[#configLines + 1] = "header = " .. curlConfigQuote(h)
+    end
+    configLines[#configLines + 1] = 'data-binary = "@' .. bodyPath .. '"'
+
+    local function cleanup()
+        for _, path in ipairs({ cfgPath, bodyPath, outPath, headerPath, errPath }) do
+            os.remove(path)
+        end
+    end
+
+    local okBody, errBody = writeWholeFile(bodyPath, body or "")
+    local okCfg, errCfg = writeWholeFile(cfgPath, table.concat(configLines, "\n") .. "\n")
+    if not okBody or not okCfg then
+        cleanup()
+        callback(false, nil, nil, "cannot write temp files: " .. tostring(errBody or errCfg))
+        return
+    end
+
+    local timeout = tonumber(timeoutSec) or 60
+    local curl = (type(CONFIG.curlPath) == "string" and CONFIG.curlPath ~= "") and CONFIG.curlPath
+        or "C://Windows//System32//curl.exe"
+    local argv = {
+        curl,
+        "-sS",
+        "--max-time", tostring(timeout),
+        "--stderr", errPath,
+        "-o", outPath,
+        "-D", headerPath,
+        "--config", cfgPath,
+    }
+    local okNew, proc = pcall(function()
+        return Gio.Subprocess.new(argv, Gio.SubprocessFlags.NONE)
+    end)
+    if not okNew or not proc then
+        cleanup()
+        callback(false, nil, nil, "curl unavailable: " .. tostring(proc))
+        return
+    end
+
+    local done = false
+    local started = os.time()
+    local limit = timeout + 8
+    local function finish(ok, bodyText, status, errText)
+        if done then
+            return
+        end
+        done = true
+        local out = readFile(outPath)
+        local hdr = readFile(headerPath)
+        local err = readFile(errPath) or ""
+        cleanup()
+        if ok then
+            callback(true, out or bodyText or "", parseHttpStatus(hdr), nil)
+        else
+            callback(false, nil, nil, errText or trim(err) or "request failed")
+        end
+    end
+
+    local okAsync, errAsync = pcall(function()
+        proc:wait_async(nil, function(obj, res)
+            if done then
+                return
+            end
+            pcall(function()
+                obj:wait_finish(res)
+            end)
+            local status = -1
+            pcall(function()
+                status = obj:get_exit_status()
+            end)
+            local err = readFile(errPath) or ""
+            local out = readFile(outPath)
+            if status == 0 and type(out) == "string" then
+                finish(true, out, nil, nil)
+            else
+                local msg = trim(err)
+                if msg == "" then
+                    msg = "curl exit status " .. tostring(status)
+                end
+                finish(false, nil, nil, msg)
+            end
+        end)
+    end)
+    if not okAsync then
+        finish(false, nil, nil, "request failed: " .. tostring(errAsync))
+        return
+    end
+
+    GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, function()
+        if done then
+            return false
+        end
+        if os.time() - started > limit then
+            pcall(function()
+                proc:force_exit()
+            end)
+            finish(false, nil, nil, "request timed out")
+            return false
+        end
+        return true
+    end)
+end
+
+-- Translate one block of text with an OpenAI-compatible chat completion API.
+-- cfgOverride is used by the settings dialog's "Test connection" button.
+local function translateWithLLM(text, callback, cfgOverride)
+    local cfg = cfgOverride or CONFIG
+    local base = trim(tostring(cfg.llmBaseUrl or ""))
+    local model = trim(tostring(cfg.llmModel or ""))
+    local key = trim(tostring(cfg.llmApiKey or ""))
+    if key == "" then
+        callback(false, nil, nil, TEXT().errKey)
+        return
+    end
+    if base == "" or not base:match("^https?://") then
+        callback(false, nil, nil, TEXT().errBase)
+        return
+    end
+    if model == "" then
+        callback(false, nil, nil, TEXT().errModel)
+        return
+    end
+    local maxChars = tonumber(cfg.llmMaxInputChars) or 12000
+    if maxChars > 0 and #text > maxChars then
+        callback(false, nil, nil, string.format(TEXT().msgTooLong, maxChars))
+        return
+    end
+    local langpair = chooseLangPair(text, cfg)
+    local payload = buildLLMPayload(text, langpair, cfg)
+    local headers = {
+        "Content-Type: application/json",
+        "Authorization: Bearer " .. key,
+    }
+    curlPostJSON(normalizeLLMEndpoint(base), headers, jsonEncode(payload), tonumber(cfg.llmTimeoutSec) or 60,
+        function(ok, body, status, err)
+            if not ok then
+                callback(false, nil, nil, err)
+                return
+            end
+            local translated, perr = parseLLMResponse(body, status)
+            if not translated then
+                callback(false, nil, nil, perr)
+                return
+            end
+            callback(true, translated, langpair)
+        end)
+end
+
+-- Dispatch to the configured provider.
+local function translateAny(text, callback)
+    if (CONFIG.provider or "mymemory") == "llm" then
+        translateWithLLM(text, callback)
+    else
+        translateText(text, callback)
+    end
 end
 
 -- ===== Font / insertion helpers =====
@@ -1276,18 +1881,40 @@ local function resolveColor()
     return color
 end
 
+-- Resolve where the translation starts and how wide it may wrap.
+--   positionMode == "below"    -> below the selection, left-aligned with it
+--   positionMode == "pageLeft" -> page left margin, still below the selection
+local function resolvePlacement(anchor, cfg, fontSize)
+    local pageWidth = tonumber(anchor.pageWidth) or 595.28
+    local rightMargin = tonumber(cfg.rightMargin) or 28
+    local x
+    if (cfg.positionMode or "below") == "pageLeft" then
+        x = tonumber(cfg.pageMarginLeft) or 28
+    else
+        x = tonumber(anchor.selLeft or anchor.x) or 0
+    end
+    if x < 0 then
+        x = 0
+    end
+    local maxX = math.max(0, pageWidth - rightMargin - fontSize * 2)
+    if x > maxX then
+        x = maxX
+    end
+    local y = (tonumber(anchor.selBottom or anchor.y) or 0) + (tonumber(cfg.gap) or 10)
+    local avail = pageWidth - x - rightMargin
+    if avail < fontSize * 4 then
+        avail = math.max(fontSize * 4, pageWidth - x - 8)
+    end
+    return x, y, avail
+end
+
 local function insertTranslation(translated, langpair, anchor, callback)
     local cfg = CONFIG
     local fontName, fontSize = resolveFont(langpair)
     local color = resolveColor()
-    local avail = anchor.pageWidth - anchor.x - (tonumber(cfg.rightMargin) or 28)
-    if avail < fontSize * 4 then
-        avail = math.max(fontSize * 4, anchor.pageWidth - anchor.x - 8)
-    end
+    local x, y0, avail = resolvePlacement(anchor, cfg, fontSize)
     local lines = wrapText(translated, fontSize, avail)
     local lineHeight = fontSize * (tonumber(cfg.lineHeightFactor) or 1.35)
-    local x = anchor.x
-    local y0 = anchor.y + (tonumber(cfg.gap) or 10)
     local texts = {}
     for i, line in ipairs(lines) do
         if line ~= "" then
@@ -1363,9 +1990,563 @@ function pdfTranslateHelp()
     end
     local cfgLine = (M._language == "zh" and "配置文件：" or "Config file: ")
         .. tostring(M._configPath or "-")
+        .. (M._language == "zh" and "\n设置文件：" or "\nPreferences: ")
+        .. tostring(M._preferencesPath or "-")
     local message = TEXT().helpBody .. "\n\n" .. status .. "\n" .. cfgLine
     pcall(function()
         app.openDialog(message, { TEXT().ok }, "pdfTranslateNoop", false)
+    end)
+end
+
+local function responseIdOf(...)
+    for i = 1, select("#", ...) do
+        local v = select(i, ...)
+        if type(v) == "number" then
+            return v
+        end
+    end
+    return nil
+end
+
+local function colorToHex(color)
+    if type(color) == "number" then
+        return string.format("#%06X", math.floor(color) % 0x1000000)
+    end
+    return ""
+end
+
+-- Returns valid(true, numberOrNil) or valid(false, nil). Empty input is valid
+-- and means "follow the Text tool colour".
+local function parseColorInput(text)
+    local raw = trim(tostring(text or ""))
+    if raw == "" then
+        return true, nil
+    end
+    local hex = raw:match("^#?(%x%x%x%x%x%x)$")
+    if not hex then
+        local short = raw:match("^#?(%x%x%x)$")
+        if short then
+            hex = short:sub(1, 1):rep(2) .. short:sub(2, 2):rep(2) .. short:sub(3, 3):rep(2)
+        end
+    end
+    if not hex then
+        return false, nil
+    end
+    return true, tonumber(hex, 16)
+end
+
+-- ===== Preview dialog (autoInsert == false) =====
+
+local function showPreviewDialog(translated, anchor, langpair)
+    if not Gtk then
+        showError("GTK unavailable")
+        return
+    end
+    if M._previewDialog then
+        pcall(function()
+            M._previewDialog:destroy()
+        end)
+        M._previewDialog = nil
+    end
+
+    local okDlg, dlg = pcall(function()
+        return Gtk.Dialog.new()
+    end)
+    if not okDlg or not dlg then
+        showError("cannot create preview dialog: " .. tostring(dlg))
+        return
+    end
+    pcall(function()
+        dlg:set_title(TEXT().previewTitle)
+        if M._window then
+            dlg:set_transient_for(M._window)
+        end
+        dlg:set_modal(true)
+        dlg:set_default_size(560, 360)
+    end)
+
+    local content = dlg:get_content_area()
+    pcall(function()
+        content:set_spacing(8)
+        content:set_margin_start(12)
+        content:set_margin_end(12)
+        content:set_margin_top(10)
+        content:set_margin_bottom(6)
+    end)
+    local hint = Gtk.Label.new(TEXT().previewHint)
+    pcall(function()
+        hint:set_xalign(0)
+        hint:set_line_wrap(true)
+    end)
+    content:pack_start(hint, false, false, 0)
+
+    local scrolled = Gtk.ScrolledWindow.new()
+    pcall(function()
+        scrolled:set_hexpand(true)
+        scrolled:set_vexpand(true)
+        scrolled:set_shadow_type(1) -- Gtk.ShadowType.IN
+    end)
+    local view = Gtk.TextView.new()
+    pcall(function()
+        view:set_editable(false)
+        view:set_cursor_visible(false)
+        view:set_wrap_mode(2) -- Gtk.WrapMode.WORD_CHAR
+        view:set_left_margin(10)
+        view:set_right_margin(10)
+        view:set_top_margin(8)
+        view:set_bottom_margin(8)
+    end)
+    local buffer = view:get_buffer()
+    -- LuaGObject requires the explicit length (-1 = NUL terminated).
+    buffer:set_text(translated, -1)
+    scrolled:add(view)
+    content:pack_start(scrolled, true, true, 0)
+
+    local btnInsert = dlg:add_button(TEXT().previewInsert, 101)
+    local btnCopy = dlg:add_button(TEXT().previewCopy, 102)
+    dlg:add_button(TEXT().previewClose, 103)
+    pcall(function()
+        if btnInsert then
+            btnInsert:set_can_default(true)
+            btnInsert:grab_default()
+        end
+    end)
+
+    local function closeDialog()
+        M._previewDialog = nil
+        pcall(function()
+            dlg:destroy()
+        end)
+    end
+
+    dlg.on_response:connect(function(...)
+        local id = responseIdOf(...)
+        if id == 101 then
+            closeDialog()
+            insertTranslation(translated, langpair, anchor, function(okIns, errIns)
+                if not okIns then
+                    showError(TEXT().msgInsertPrefix .. tostring(errIns))
+                end
+            end)
+        elseif id == 102 then
+            pcall(function()
+                local clip = Gtk.Clipboard.get_default(Gdk.Display.get_default())
+                clip:set_text(translated, -1)
+                if btnCopy then
+                    btnCopy:set_label(TEXT().previewCopied)
+                end
+            end)
+        elseif id == 103 or id == -4 or id == -6 then
+            closeDialog()
+        end
+    end, nil, false)
+    dlg.on_delete_event:connect(function()
+        closeDialog()
+        return false
+    end, nil, false)
+
+    M._previewDialog = dlg
+    dlg:show_all()
+    pcall(function()
+        dlg:present()
+    end)
+end
+
+-- ===== Settings dialog =====
+
+local function addSettingsSection(box, title)
+    local heading = Gtk.Label.new(title)
+    pcall(function()
+        heading:set_xalign(0)
+        heading:set_margin_top(10)
+        heading:set_markup("<b>" .. title:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;") .. "</b>")
+    end)
+    box:pack_start(heading, false, false, 0)
+    local grid = Gtk.Grid.new()
+    pcall(function()
+        grid:set_column_spacing(10)
+        grid:set_row_spacing(6)
+        grid:set_margin_start(12)
+    end)
+    box:pack_start(grid, false, false, 0)
+    return grid
+end
+
+local function addGridRow(grid, row, labelText, widget)
+    local label = Gtk.Label.new(labelText)
+    pcall(function()
+        label:set_xalign(0)
+    end)
+    grid:attach(label, 0, row, 1, 1)
+    grid:attach(widget, 1, row, 1, 1)
+    pcall(function()
+        widget:set_hexpand(true)
+    end)
+    return label
+end
+
+function pdfTranslateSettings()
+    if not (Gtk and Gio) then
+        showError("GTK unavailable")
+        return
+    end
+    if M._settingsDialog then
+        pcall(function()
+            M._settingsDialog:present()
+        end)
+        return
+    end
+
+    local okDlg, dlg = pcall(function()
+        return Gtk.Dialog.new()
+    end)
+    if not okDlg or not dlg then
+        showError("cannot create settings dialog: " .. tostring(dlg))
+        return
+    end
+    pcall(function()
+        dlg:set_title(TEXT().settingsTitle)
+        if M._window then
+            dlg:set_transient_for(M._window)
+        end
+        dlg:set_modal(true)
+        dlg:set_default_size(640, 640)
+    end)
+
+    local content = dlg:get_content_area()
+    pcall(function()
+        content:set_spacing(8)
+        content:set_margin_start(14)
+        content:set_margin_end(14)
+        content:set_margin_top(10)
+        content:set_margin_bottom(8)
+    end)
+    local scrolled = Gtk.ScrolledWindow.new()
+    pcall(function()
+        scrolled:set_hexpand(true)
+        scrolled:set_vexpand(true)
+    end)
+    content:pack_start(scrolled, true, true, 0)
+    local box = Gtk.Box.new(1, 6) -- Gtk.Orientation.VERTICAL
+    scrolled:add(box)
+
+    -- ---- Service ----
+    local grid1 = addSettingsSection(box, TEXT().sectionService)
+
+    local providerCombo = Gtk.ComboBoxText.new()
+    providerCombo:append("mymemory", TEXT().providerMyMemory)
+    providerCombo:append("llm", TEXT().providerLLM)
+    providerCombo:set_active_id(CONFIG.provider == "llm" and "llm" or "mymemory")
+    addGridRow(grid1, 0, TEXT().providerLabel, providerCombo)
+
+    local baseEntry = Gtk.Entry.new()
+    baseEntry:set_text(tostring(CONFIG.llmBaseUrl or ""))
+    addGridRow(grid1, 1, TEXT().baseUrlLabel, baseEntry)
+
+    local modelEntry = Gtk.Entry.new()
+    modelEntry:set_text(tostring(CONFIG.llmModel or ""))
+    addGridRow(grid1, 2, TEXT().modelLabel, modelEntry)
+
+    local keyBox = Gtk.Box.new(0, 6) -- horizontal
+    local keyEntry = Gtk.Entry.new()
+    keyEntry:set_text(tostring(CONFIG.llmApiKey or ""))
+    pcall(function()
+        keyEntry:set_visibility(false)
+        keyEntry:set_hexpand(true)
+    end)
+    local showKeyCheck = Gtk.CheckButton.new_with_label(TEXT().showKeyLabel)
+    showKeyCheck:set_active(false)
+    showKeyCheck.on_toggled:connect(function(...)
+        local active = showKeyCheck:get_active()
+        pcall(function()
+            keyEntry:set_visibility(active and true or false)
+        end)
+    end, nil, false)
+    keyBox:pack_start(keyEntry, true, true, 0)
+    keyBox:pack_start(showKeyCheck, false, false, 0)
+    addGridRow(grid1, 3, TEXT().apiKeyLabel, keyBox)
+
+    local keyHint = Gtk.Label.new(TEXT().apiKeyHint)
+    pcall(function()
+        keyHint:set_xalign(0)
+        keyHint:set_line_wrap(true)
+        keyHint:set_margin_start(12)
+    end)
+    grid1:attach(keyHint, 0, 4, 2, 1)
+
+    local targetEntry = Gtk.Entry.new()
+    targetEntry:set_text(tostring(CONFIG.targetLang or "zh-CN"))
+    addGridRow(grid1, 5, TEXT().targetLangLabel, targetEntry)
+
+    local llmWidgets = { baseEntry, modelEntry, keyBox, targetEntry }
+
+    -- ---- Insertion ----
+    local grid2 = addSettingsSection(box, TEXT().sectionInsert)
+    local autoCheck = Gtk.CheckButton.new_with_label(TEXT().autoInsertLabel)
+    autoCheck:set_active(CONFIG.autoInsert ~= false)
+    grid2:attach(autoCheck, 0, 0, 2, 1)
+
+    local posCombo = Gtk.ComboBoxText.new()
+    posCombo:append("below", TEXT().positionBelow)
+    posCombo:append("pageLeft", TEXT().positionPageLeft)
+    posCombo:set_active_id(CONFIG.positionMode == "pageLeft" and "pageLeft" or "below")
+    addGridRow(grid2, 1, TEXT().positionLabel, posCombo)
+
+    local leftSpin = Gtk.SpinButton.new_with_range(0, 300, 1)
+    leftSpin:set_value(tonumber(CONFIG.pageMarginLeft) or 28)
+    addGridRow(grid2, 2, TEXT().leftMarginLabel, leftSpin)
+
+    local gapSpin = Gtk.SpinButton.new_with_range(0, 200, 1)
+    gapSpin:set_value(tonumber(CONFIG.gap) or 10)
+    addGridRow(grid2, 3, TEXT().gapLabel, gapSpin)
+
+    local rightSpin = Gtk.SpinButton.new_with_range(0, 300, 1)
+    rightSpin:set_value(tonumber(CONFIG.rightMargin) or 28)
+    addGridRow(grid2, 4, TEXT().rightMarginLabel, rightSpin)
+
+    -- ---- Style ----
+    local grid3 = addSettingsSection(box, TEXT().sectionStyle)
+    local followAuto = (CONFIG.fontName == nil or CONFIG.fontName == "")
+        and (tonumber(CONFIG.fontSize) or 0) <= 0 and CONFIG.color == nil
+    local followCheck = Gtk.CheckButton.new_with_label(TEXT().followStyleLabel)
+    followCheck:set_active(followAuto and true or false)
+    grid3:attach(followCheck, 0, 0, 2, 1)
+
+    local fontCombo = Gtk.ComboBoxText.new()
+    local families = getAvailableFamilies()
+    local seenFonts = {}
+    for _, name in ipairs(families) do
+        local text = tostring(name)
+        if text ~= "" and not seenFonts[text] then
+            seenFonts[text] = true
+            fontCombo:append(text, text)
+        end
+    end
+    local initialFont = tostring(CONFIG.fontName or "")
+    if initialFont == "" then
+        initialFont = pickCJKFont() or "Microsoft YaHei"
+    end
+    if not seenFonts[initialFont] then
+        fontCombo:append(initialFont, initialFont)
+        seenFonts[initialFont] = true
+    end
+    fontCombo:set_active_id(initialFont)
+    addGridRow(grid3, 1, TEXT().fontLabel, fontCombo)
+
+    local fontSpin = Gtk.SpinButton.new_with_range(6, 72, 1)
+    fontSpin:set_value((tonumber(CONFIG.fontSize) or 0) > 0 and tonumber(CONFIG.fontSize) or 12)
+    addGridRow(grid3, 2, TEXT().fontSizeLabel, fontSpin)
+
+    local colorEntry = Gtk.Entry.new()
+    colorEntry:set_text(colorToHex(CONFIG.color))
+    colorEntry:set_placeholder_text(TEXT().colorHint)
+    addGridRow(grid3, 3, TEXT().colorLabel, colorEntry)
+
+    local styleNote = Gtk.Label.new(TEXT().styleNote)
+    pcall(function()
+        styleNote:set_xalign(0)
+        styleNote:set_line_wrap(true)
+        styleNote:set_margin_start(12)
+    end)
+    grid3:attach(styleNote, 0, 4, 2, 1)
+
+    local styleWidgets = { fontCombo, fontSpin, colorEntry }
+
+    local statusLabel = Gtk.Label.new("")
+    pcall(function()
+        statusLabel:set_xalign(0)
+        statusLabel:set_line_wrap(true)
+        statusLabel:set_margin_start(12)
+        statusLabel:set_margin_top(6)
+    end)
+    box:pack_start(statusLabel, false, false, 0)
+
+    local function updateSensitivity()
+        local isLLM = providerCombo:get_active_id() == "llm"
+        for _, w in ipairs(llmWidgets) do
+            pcall(function()
+                w:set_sensitive(isLLM)
+            end)
+        end
+        pcall(function()
+            showKeyCheck:set_sensitive(isLLM)
+        end)
+        local custom = not followCheck:get_active()
+        for _, w in ipairs(styleWidgets) do
+            pcall(function()
+                w:set_sensitive(custom)
+            end)
+        end
+    end
+    providerCombo.on_changed:connect(function()
+        updateSensitivity()
+    end, nil, false)
+    followCheck.on_toggled:connect(function()
+        updateSensitivity()
+    end, nil, false)
+    updateSensitivity()
+
+    -- Read and validate the fields. Returns table or nil, error message.
+    local function readForm()
+        local provider = providerCombo:get_active_id() or "mymemory"
+        local targetLang = trim(targetEntry:get_text())
+        if targetLang == "" then
+            return nil, TEXT().errTarget
+        end
+        local base = trim(baseEntry:get_text())
+        local model = trim(modelEntry:get_text())
+        local key = trim(keyEntry:get_text())
+        if provider == "llm" then
+            if key == "" then
+                return nil, TEXT().errKey
+            end
+            if base == "" or not base:match("^https?://") then
+                return nil, TEXT().errBase
+            end
+            if model == "" then
+                return nil, TEXT().errModel
+            end
+        end
+        local pageMargin = tonumber(leftSpin:get_value()) or -1
+        local gap = tonumber(gapSpin:get_value()) or -1
+        local rightMargin = tonumber(rightSpin:get_value()) or -1
+        if pageMargin < 0 or gap < 0 or rightMargin < 0 then
+            return nil, TEXT().errNumber
+        end
+        local fontName, fontSize, color = "", 0, nil
+        if not followCheck:get_active() then
+            fontName = fontCombo:get_active_id() or ""
+            fontSize = tonumber(fontSpin:get_value()) or 0
+            if fontName == "" or fontSize < 6 or fontSize > 72 then
+                return nil, TEXT().errFont
+            end
+            local okColor, parsed = parseColorInput(colorEntry:get_text())
+            if not okColor then
+                return nil, TEXT().errColor
+            end
+            color = parsed
+        end
+        return {
+            provider = provider,
+            targetLang = targetLang,
+            llmBaseUrl = base,
+            llmModel = model,
+            llmApiKey = key,
+            autoInsert = autoCheck:get_active() and true or false,
+            positionMode = posCombo:get_active_id() or "below",
+            pageMarginLeft = pageMargin,
+            gap = gap,
+            rightMargin = rightMargin,
+            fontName = fontName,
+            fontSize = fontSize,
+            color = color,
+            langpair = CONFIG.langpair,
+            llmTimeoutSec = CONFIG.llmTimeoutSec,
+            llmMaxInputChars = CONFIG.llmMaxInputChars,
+            lineHeightFactor = CONFIG.lineHeightFactor,
+        }
+    end
+
+    dlg:add_button(TEXT().testButton, 4)
+    dlg:add_button(TEXT().cancel, 3)
+    dlg:add_button(TEXT().save, 1)
+    local testButton = nil
+    pcall(function()
+        testButton = dlg:get_widget_for_response(4)
+    end)
+
+    local function closeDialog()
+        M._settingsDialog = nil
+        pcall(function()
+            dlg:destroy()
+        end)
+    end
+
+    dlg.on_response:connect(function(...)
+        local id = responseIdOf(...)
+        if id == 1 then
+            local form, err = readForm()
+            if not form then
+                showError(tostring(err))
+                return
+            end
+            local okSave, saveErr = savePreferences(form)
+            if not okSave then
+                showError(TEXT().saveFailed .. tostring(saveErr))
+                return
+            end
+            for k, v in pairs(form) do
+                CONFIG[k] = v
+            end
+            CONFIG.color = form.color
+            closeDialog()
+        elseif id == 4 then
+            local provider = providerCombo:get_active_id() or "mymemory"
+            if provider ~= "llm" then
+                statusLabel:set_text(TEXT().testNoLlm)
+                return
+            end
+            local base = trim(baseEntry:get_text())
+            local model = trim(modelEntry:get_text())
+            local key = trim(keyEntry:get_text())
+            if key == "" then
+                statusLabel:set_text(TEXT().testFail .. TEXT().errKey)
+                return
+            elseif base == "" or not base:match("^https?://") then
+                statusLabel:set_text(TEXT().testFail .. TEXT().errBase)
+                return
+            elseif model == "" then
+                statusLabel:set_text(TEXT().testFail .. TEXT().errModel)
+                return
+            end
+            local cfg = shallowCopy(CONFIG)
+            cfg.provider = "llm"
+            cfg.llmBaseUrl = base
+            cfg.llmModel = model
+            cfg.llmApiKey = key
+            local target = trim(targetEntry:get_text())
+            if target ~= "" then
+                cfg.targetLang = target
+            end
+            statusLabel:set_text(TEXT().testing)
+            if testButton then
+                pcall(function()
+                    testButton:set_sensitive(false)
+                end)
+            end
+            local done = false
+            translateWithLLM("Hello", function(okT, translated, _langpair, errT)
+                if done then
+                    return
+                end
+                done = true
+                if M._settingsDialog ~= dlg then
+                    return
+                end
+                if testButton then
+                    pcall(function()
+                        testButton:set_sensitive(true)
+                    end)
+                end
+                if okT then
+                    statusLabel:set_text(TEXT().testOk .. tostring(translated))
+                else
+                    statusLabel:set_text(TEXT().testFail .. tostring(errT))
+                end
+            end, cfg)
+        elseif id == 3 or id == -4 or id == -6 then
+            closeDialog()
+        end
+    end, nil, false)
+    dlg.on_delete_event:connect(function()
+        closeDialog()
+        return false
+    end, nil, false)
+
+    M._settingsDialog = dlg
+    dlg:show_all()
+    pcall(function()
+        dlg:present()
     end)
 end
 
@@ -1427,18 +2608,23 @@ local function handleTranslateClick()
     end
 
     local source = cleanSourceText(text)
-    translateText(source, function(ok, translated, langpair, err)
+    translateAny(source, function(ok, translated, langpair, err)
         if not ok then
             finish()
             showError(TEXT().msgErrPrefix .. tostring(err))
             return
         end
-        insertTranslation(translated, langpair, anchor, function(okIns, errIns)
+        if CONFIG.autoInsert == false then
             finish()
-            if not okIns then
-                showError(TEXT().msgInsertPrefix .. tostring(errIns))
-            end
-        end)
+            showPreviewDialog(translated, anchor, langpair)
+        else
+            insertTranslation(translated, langpair, anchor, function(okIns, errIns)
+                finish()
+                if not okIns then
+                    showError(TEXT().msgInsertPrefix .. tostring(errIns))
+                end
+            end)
+        end
     end)
 end
 
@@ -1615,8 +2801,12 @@ function initUi()
     M._language = detectLanguage()
     loadConfig()
 
-    -- Optional menu entry: usage help + injection status.
+    -- Menu entries: settings dialog and usage help.
     if app and type(app.registerUi) == "function" then
+        pcall(app.registerUi, {
+            menu = TEXT().menuSettings,
+            callback = "pdfTranslateSettings",
+        })
         pcall(app.registerUi, {
             menu = TEXT().menuHelp,
             callback = "pdfTranslateHelp",
@@ -1657,6 +2847,7 @@ function initUi()
         if not win then
             return attempts < 100
         end
+        M._window = win
 
         -- 1. Inject the button into the PDF floating toolbox grid (once).
         if not M._injected then
