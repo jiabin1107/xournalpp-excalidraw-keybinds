@@ -180,7 +180,7 @@ Independent plugin in `PdfTranslate/` (version `0.2.0`), **not required to be us
 - Appends a full-width **"译"** (Translate) button to the bottom of Xournal++'s built-in **PDF text selection popup** (Copy / Highlight / Underline / Strikethrough / Toggle linear vs. rectangular selection);
 - **Two translation engines**: free MyMemory (no key) or an **OpenAI-compatible LLM API** (DeepSeek, OpenAI, SiliconFlow, Qwen, ...), configured from the plugin menu (Base URL / model / API key);
 - **Optional insertion**: by default the translation is inserted directly; with "auto insert" off a preview appears first and you choose **Insert into page / Copy / Close**;
-- **Selectable position**: default **below the selected text** (left-aligned with the selection); optionally the **page left margin** (still vertically below the selection);
+- **Selectable position**: default **below the selected text** (left-aligned with the selection); optionally the **page left margin** (still vertically below the selection). **The left margin only applies in "Page left margin" mode**; in "Below selection" mode the position follows the selection's left edge and the right margin;
 - **Full style customisation**: font (installed families), size and colour (`#RRGGBB`), or follow the Text tool style with one click;
 - Two plugin menu entries: **"PdfTranslate: Settings..."** and **"PdfTranslate: Help"**;
 - Direction is detected automatically: English → target language (Simplified Chinese by default), or Chinese → English when the selected text already contains Chinese and the target is Chinese;

@@ -30,7 +30,7 @@ return {
     -- "below"    = directly below the selected text, left-aligned with it
     -- "pageLeft" = page left margin, still vertically below the selection
     positionMode = "below",
-    pageMarginLeft = 28,       -- left margin used by "pageLeft"
+    pageMarginLeft = 28,       -- left margin used only by "pageLeft"
     gap = 10,                  -- distance below the selection
     rightMargin = 28,          -- kept free on the right when wrapping lines
 

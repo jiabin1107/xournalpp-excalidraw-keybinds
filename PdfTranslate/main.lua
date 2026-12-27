@@ -17,7 +17,7 @@
 local Gio, Gtk, Gdk, GLib
 
 local M = {
-    _version = "0.2.0",
+    _version = "0.2.1",
     _language = nil,
     _grid = nil,
     _translateButton = nil,
@@ -327,9 +327,10 @@ local STRINGS = {
         sectionInsert = "插入行为",
         autoInsertLabel = "翻译后自动插入页面（关闭则先预览）",
         positionLabel = "插入位置",
-        positionBelow = "所选文字正下方（左对齐选区）",
-        positionPageLeft = "页面左边距（纵向仍在选区下方）",
-        leftMarginLabel = "左边距（页面单位）",
+        positionBelow = "选区正下方（默认，左对齐选区）",
+        positionPageLeft = "页面左边距（固定贴页面左侧；使用下方左边距）",
+        positionHint = "“选区正下方”会跟随选区左边；选“页面左边距”后才使用下面的左边距。",
+        leftMarginLabel = "左边距（仅页面左边距模式）",
         gapLabel = "译文与选区底部间距",
         rightMarginLabel = "页面右边距",
         sectionStyle = "译文样式",
@@ -410,9 +411,10 @@ local STRINGS = {
         sectionInsert = "Insertion",
         autoInsertLabel = "Insert into the page automatically (off = preview first)",
         positionLabel = "Position",
-        positionBelow = "Below the selected text (left-aligned)",
-        positionPageLeft = "Page left margin (still below the selection)",
-        leftMarginLabel = "Left margin (page units)",
+        positionBelow = "Below selection (default, left-aligned)",
+        positionPageLeft = "Page left margin (fixed at page left; uses left margin below)",
+        positionHint = "\"Below selection\" follows the selection's left edge; the left margin applies only in \"Page left margin\" mode.",
+        leftMarginLabel = "Left margin (page-left mode only)",
         gapLabel = "Gap below selection",
         rightMarginLabel = "Right margin",
         sectionStyle = "Translation style",
@@ -2292,17 +2294,26 @@ function pdfTranslateSettings()
     posCombo:set_active_id(CONFIG.positionMode == "pageLeft" and "pageLeft" or "below")
     addGridRow(grid2, 1, TEXT().positionLabel, posCombo)
 
+    local positionHint = Gtk.Label.new(TEXT().positionHint)
+    pcall(function()
+        positionHint:set_xalign(0)
+        positionHint:set_line_wrap(true)
+        positionHint:set_margin_start(12)
+        positionHint:set_margin_bottom(4)
+    end)
+    grid2:attach(positionHint, 0, 2, 2, 1)
+
     local leftSpin = Gtk.SpinButton.new_with_range(0, 300, 1)
     leftSpin:set_value(tonumber(CONFIG.pageMarginLeft) or 28)
-    addGridRow(grid2, 2, TEXT().leftMarginLabel, leftSpin)
+    addGridRow(grid2, 3, TEXT().leftMarginLabel, leftSpin)
 
     local gapSpin = Gtk.SpinButton.new_with_range(0, 200, 1)
     gapSpin:set_value(tonumber(CONFIG.gap) or 10)
-    addGridRow(grid2, 3, TEXT().gapLabel, gapSpin)
+    addGridRow(grid2, 4, TEXT().gapLabel, gapSpin)
 
     local rightSpin = Gtk.SpinButton.new_with_range(0, 300, 1)
     rightSpin:set_value(tonumber(CONFIG.rightMargin) or 28)
-    addGridRow(grid2, 4, TEXT().rightMarginLabel, rightSpin)
+    addGridRow(grid2, 5, TEXT().rightMarginLabel, rightSpin)
 
     -- ---- Style ----
     local grid3 = addSettingsSection(box, TEXT().sectionStyle)
@@ -2377,8 +2388,14 @@ function pdfTranslateSettings()
                 w:set_sensitive(custom)
             end)
         end
+        pcall(function()
+            leftSpin:set_sensitive(posCombo:get_active_id() == "pageLeft")
+        end)
     end
     providerCombo.on_changed:connect(function()
+        updateSensitivity()
+    end, nil, false)
+    posCombo.on_changed:connect(function()
         updateSensitivity()
     end, nil, false)
     followCheck.on_toggled:connect(function()
