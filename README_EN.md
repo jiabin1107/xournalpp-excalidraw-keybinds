@@ -10,8 +10,10 @@ This plugin is an enhanced version of [AdityaDotEnv/xournalpp-excalidraw-keybind
 | --- | --- |
 | Plugin version | `2.5` |
 | Tested with | Xournal++ `1.3.8` (uses bundled Lua 5.5 + LuaGObject) |
-| Platforms | Windows (tested), Linux |
+| Tested environment | **Windows 11 only**; Linux / macOS and other versions are untested |
 | License | [MIT](./LICENSE) |
+
+> **Testing note**: This plugin has only been verified on **Windows 11 + Xournal++ 1.3.8**. Other operating systems and versions have not been tested yet — feedback is welcome if you run into issues.
 
 ## Features
 
@@ -63,7 +65,7 @@ This plugin is an enhanced version of [AdityaDotEnv/xournalpp-excalidraw-keybind
 2. Copy the whole `ExcalidrawKeys` folder into the Xournal++ plugins directory (pick one):
    - **Windows, user-level (recommended)**: `%LOCALAPPDATA%\xournalpp\plugins\ExcalidrawKeys\`
    - **Windows, system-level**: `C:\Program Files\Xournal++\share\xournalpp\plugins\ExcalidrawKeys\` (requires administrator rights)
-   - **Linux, user-level**: `~/.config/xournalpp/plugins/ExcalidrawKeys/`
+   - **Linux, user-level**: `~/.config/xournalpp/plugins/ExcalidrawKeys/` (based on Xournal++'s default config directory; untested)
 
    The expected layout is `plugins/ExcalidrawKeys/plugin.ini` and `plugins/ExcalidrawKeys/main.lua` — **do not nest an extra folder**. PowerShell example:
 

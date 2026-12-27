@@ -10,8 +10,10 @@
 | --- | --- |
 | 插件版本 | `2.5` |
 | 适配版本 | Xournal++ `1.3.8`（依赖内置 Lua 5.5 + LuaGObject） |
-| 支持平台 | Windows（已实测）、Linux |
+| 实测环境 | **仅 Windows 11**；Linux / macOS 及其他系统尚未测试 |
 | 许可证 | [MIT](./LICENSE) |
+
+> **测试说明**：本插件目前只在 **Windows 11 + Xournal++ 1.3.8** 上实际使用验证过，其他系统与版本尚未测试，如遇问题欢迎反馈。
 
 ## 特性
 
@@ -63,7 +65,7 @@
 2. 将 `ExcalidrawKeys` 整个文件夹复制到 Xournal++ 插件目录，任选其一：
    - **Windows 用户级（推荐）**：`%LOCALAPPDATA%\xournalpp\plugins\ExcalidrawKeys\`
    - **Windows 安装级**：`C:\Program Files\Xournal++\share\xournalpp\plugins\ExcalidrawKeys\`（需要管理员权限）
-   - **Linux 用户级**：`~/.config/xournalpp/plugins/ExcalidrawKeys/`
+   - **Linux 用户级**：`~/.config/xournalpp/plugins/ExcalidrawKeys/`（路径按 Xournal++ 默认配置目录给出，未实测）
 
    正确结构为 `plugins/ExcalidrawKeys/plugin.ini` 与 `plugins/ExcalidrawKeys/main.lua`，**不要多套一层文件夹**。PowerShell 示例：
 
