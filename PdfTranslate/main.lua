@@ -17,7 +17,7 @@
 local Gio, Gtk, Gdk, GLib
 
 local M = {
-    _version = "0.2.1",
+    _version = "0.2.2",
     _language = nil,
     _grid = nil,
     _translateButton = nil,
@@ -2774,7 +2774,7 @@ local function onSelectionPressed(...)
     end
 end
 
--- GtkGestureMultiPress::released(gesture, x, y)
+-- GtkGestureMultiPress::released(gesture, n_press, x, y)
 local function onSelectionReleased(...)
     local press = M._pendingPress
     if not press or not currentToolIsPdfSelect() then
@@ -2782,7 +2782,12 @@ local function onSelectionReleased(...)
         return
     end
     local nums = collectNumbers(...)
-    local x, y = nums[1], nums[2]
+    local nPress, x, y
+    if #nums >= 3 then
+        nPress, x, y = nums[1], nums[2], nums[3]
+    elseif #nums == 2 then
+        nPress, x, y = nil, nums[1], nums[2]
+    end
     M._pendingPress = nil
     if not x or not y then
         return
@@ -2791,7 +2796,7 @@ local function onSelectionReleased(...)
     local dy = y - press.y
     if dx * dx + dy * dy >= 9 then
         M._selectionRect = { x1 = press.x, y1 = press.y, x2 = x, y2 = y }
-    elseif (press.nPress or 1) >= 2 then
+    elseif (nPress or press.nPress or 1) >= 2 then
         -- double/triple click selects a word/line at the clicked point
         M._selectionRect = { x1 = press.x, y1 = press.y, x2 = x, y2 = y }
     end

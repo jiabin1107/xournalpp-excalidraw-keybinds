@@ -173,7 +173,7 @@ xournalpp-excalidraw-keybinds/
 
 ## PdfTranslate (PDF text translation)
 
-Independent plugin in `PdfTranslate/` (version `0.2.0`), **not required to be used together with ExcalidrawKeys** (without ExcalidrawKeys it still works — just pick the PDF text selection tool from the toolbar instead of pressing `W`).
+Independent plugin in `PdfTranslate/` (version `0.2.2`), **not required to be used together with ExcalidrawKeys** (without ExcalidrawKeys it still works — just pick the PDF text selection tool from the toolbar instead of pressing `W`).
 
 ### Features
 

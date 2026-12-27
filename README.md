@@ -173,7 +173,7 @@ xournalpp-excalidraw-keybinds/
 
 ## PdfTranslate（PDF 选词翻译）
 
-独立插件，位于 `PdfTranslate/`（版本 `0.2.0`），与 ExcalidrawKeys **互不依赖**——不装 ExcalidrawKeys 也能用（只是没有 `W` 键，需要从工具栏选 PDF 文本选择工具）。
+独立插件，位于 `PdfTranslate/`（版本 `0.2.2`），与 ExcalidrawKeys **互不依赖**——不装 ExcalidrawKeys 也能用（只是没有 `W` 键，需要从工具栏选 PDF 文本选择工具）。
 
 ### 功能
 
