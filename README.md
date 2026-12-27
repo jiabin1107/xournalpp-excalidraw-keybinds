@@ -1,21 +1,38 @@
-# Xournal++ Excalidraw Keybindings (Enhanced)
+# Excalidraw Keybindings for Xournal++
 
-基于 [AdityaDotEnv/xournalpp-excalidraw-keybinds](https://github.com/AdityaDotEnv/xournalpp-excalidraw-keybinds)（原作者 **Aditya K**，MIT 协议）的增强版：在保留原有 4 个快捷键的基础上，把 Xournal++ 的工具切换改成尽量贴近 Excalidraw 的键位与操作逻辑。
+**简体中文** | [English](./README_EN.md)
 
-## 致谢
+在 [Xournal++](https://xournalpp.github.io/) 里还原 [Excalidraw](https://excalidraw.com/) 风格的键盘操作：字母 / 数字两套工具键、按住 `Space` 临时抓手、画布级按键拦截、菜单精简等。
 
-- 原项目：[AdityaDotEnv/xournalpp-excalidraw-keybinds](https://github.com/AdityaDotEnv/xournalpp-excalidraw-keybinds)
-- 原 LICENSE（MIT）完整保留在本仓库根目录的 [LICENSE](./LICENSE) 文件中。
+本插件基于 [AdityaDotEnv/xournalpp-excalidraw-keybinds](https://github.com/AdityaDotEnv/xournalpp-excalidraw-keybinds)（原作者 **Aditya K**，MIT 协议）增强而来，完整保留原许可。
+
+| 项目 | 说明 |
+| --- | --- |
+| 插件版本 | `2.5` |
+| 适配版本 | Xournal++ `1.3.8`（依赖内置 Lua 5.5 + LuaGObject） |
+| 支持平台 | Windows（已实测）、Linux |
+| 许可证 | [MIT](./LICENSE) |
+
+## 特性
+
+- **完整的工具键位**：字母键与数字键两套别名，与 Excalidraw 保持一致（`V`/`1` 选择、`R`/`2` 矩形、`O`/`4` 椭圆……）。
+- **按住 `Space` 临时抓手**：与 Excalidraw 相同，按住进入抓手，松开回到原来的工具（含矩形 / 椭圆等图形子模式），按住期间不会触发翻页。
+- **画布按键拦截**：`H`、`K`、`L` 和数字键原本会被画布抢走（平移 / 切换颜色），插件在捕获阶段先拦截，保证工具键生效。
+- **文字输入不冲突**：只有在文字框真正打开、正在输入时，按键才交给文字编辑；仅选中文字工具时快捷键照常可用。
+- **菜单干净**：除 `Ctrl+Alt+K` 快捷键说明外，不向「插件」菜单塞入任何条目。
+- **可自定义**：所有键位集中在 `main.lua` 的 `SHORTCUTS` 表，改键只需改一行。
 
 ## 快捷键
 
-### 工具（字母键 / 数字键两套别名，同 Excalidraw）
+### 工具切换
+
+> 矩形、椭圆、箭头、直线、图形识别均通过「画笔 + 对应绘图类型」实现，`H` 会记住进入前的工具及子模式。
 
 | 按键 | 功能 | Xournal++ 对应 |
 | :---: | --- | --- |
-| `V` / `1` | 选择 | 选择矩形工具（点击可选中对象，拖拽框选多个） |
+| `V` / `1` | 选择 | 选择矩形工具（点击选中对象，拖拽框选多个） |
 | `R` / `2` | 矩形 | 画笔 + 矩形绘图类型 |
-| `D` / `3` | 图形识别（替代菱形） | 画笔 + Shape Recognizer（手绘自动规整成矩形 / 椭圆 / 直线） |
+| `D` / `3` | 图形识别（替代菱形） | 画笔 + Shape Recognizer（手绘自动规整为矩形 / 椭圆 / 直线） |
 | `O` / `4` | 椭圆 | 画笔 + 椭圆绘图类型 |
 | `A` / `5` | 箭头 | 画笔 + 箭头绘图类型 |
 | `L` / `6` | 直线 | 画笔 + 直线绘图类型 |
@@ -23,8 +40,8 @@
 | `T` / `8` | 文字 | 文字工具 |
 | `9` | 插入图片 | 图片工具（点击画布后选择图片） |
 | `E` / `0` | 橡皮擦（整笔删除） | 橡皮擦工具 + Delete Stroke 模式 |
-| `H` | 抓手（再按一次回到原工具） | 手形工具，会记住进入前的工具及图形子模式 |
-| `Space`（按住） | 按住临时进入抓手，松开回到原工具 | 同 Excalidraw；画布聚焦时生效，按住期间不会翻页 |
+| `H` | 抓手（再按一次恢复原工具） | 手形工具 |
+| `Space`（按住） | 按住临时进入抓手，松开恢复原工具 | 手形工具（临时） |
 | `K` | 激光笔 | 激光笔（画笔） |
 
 ### 编辑与视图
@@ -38,42 +55,104 @@
 | `Ctrl+加号` / `Ctrl+减号` | 放大 / 缩小（Xournal++ 原生） |
 | `Ctrl+X` / `Ctrl+C` / `Ctrl+V` | 剪切 / 复制 / 粘贴（Xournal++ 原生） |
 | `Ctrl+S` | 保存（Xournal++ 原生） |
-| `Ctrl+Alt+K` | 打开快捷键说明弹窗 |
-
-## 与 Excalidraw 的差异（受 Xournal++ 能力限制）
-
-- **菱形 D / 3**：Xournal++ 没有菱形工具，这里映射为「图形识别 Shape Recognizer」，作为最接近的智能形状工具。
-- **`Space` 按住平移**：画布原本会用 `Space` 翻页。本插件同样通过捕获阶段按键控制器在画布聚焦、无 `Ctrl`/`Alt`/`Win` 时先拦截 `Space`：按下进入抓手并记住当前工具（含矩形/椭圆等图形子模式），松开（键盘抬起事件）恢复原工具，按住期间自动重复的按键也会被消费，不会触发翻页。若松开时窗口已失去焦点导致未收到抬起事件，可按一次 `H`（结束这次临时抓手并回到原工具）或任意工具键复位；文字输入框/对话框内的空格不受影响。
-- **`H` / `K` / `L` / 数字键的拦截**：Xournal++ 画布自带的按键处理会消费 `h`/`j`/`k`/`l`（平移画布）和 `0-9`（切换颜色），普通全局加速键抢不到。本插件在主窗口挂载捕获阶段（CAPTURE）的 `GtkEventControllerKey`：仅当画布获得焦点且没有按住 `Ctrl`/`Alt`/`Win` 时，先于画布处理这些键并直接调用工具回调，同时拦截事件，因此 `H` 抓手、`K` 激光笔、`L` 直线与 `0-9`/`1-9` 数字工具键都能正常工作（`Shift+H/K/L` 也可用）。
-- **菜单精简**：除快捷键说明外，所有快捷键都注册为 GtkApplication 动作与加速键，不会在「插件」菜单里生成一长串条目；菜单中只保留一项「ExcalidrawKeys 快捷键说明 (Ctrl+Alt+K)」。
-- **没有实现**：Excalidraw 的 Frame（`F`）、锁定（`Q`）、编组（`Ctrl+G`）、复制副本（`Ctrl+D`）、水平/垂直翻转、`Shift+1` 缩放适应窗口、链接（`Ctrl+K`）等——Xournal++ 没有对应动作或插件接口。
-- **文字输入与文字工具**：Xournal++ 的文字是在画布上内联编辑的（焦点仍是画布）。插件用画布上的鼠标按下事件区分两种情况：
-  - **仅选中文字工具、尚未点击画布**：所有快捷键（包括数字、`H`/`K`/`L`、`Space` 按住平移）照常可用；
-  - **点击画布、出现文字光标（正在编辑文本）**：数字、字母、`Space`、`h`/`k`/`l` 都作为文字输入，不再触发工具切换或平移；按 `Esc` 结束文字编辑后（或点击其他工具），快捷键立即恢复。用选择工具双击已有文字进入编辑时同样如此。
-  - 搜索框、对话框等原生输入焦点中的按键仍由输入控件优先处理。
-- **橡皮擦**：`E` 会把橡皮擦切换为「整笔删除」模式，并选中橡皮擦工具，更接近 Excalidraw 的整元素擦除。
+| `Ctrl+Alt+K` | 打开快捷键说明弹窗（插件菜单唯一入口） |
 
 ## 安装
 
-1. 将 `ExcalidrawKeys` 文件夹复制到 Xournal++ 插件目录，二选一：
-   - 用户级（推荐）：`%LOCALAPPDATA%\xournalpp\plugins\`（Windows）或 `~/.config/xournalpp/plugins/`（Linux）；
-   - 安装级：`C:\Program Files\Xournal++\share\xournalpp\plugins\`（需要管理员权限）。
-2. 完全关闭并重新启动 Xournal++。
-3. 在「插件 → 插件管理器」中确认启用 `ExcalidrawKeys`。
-4. 在「插件」菜单里只会看到一项 `ExcalidrawKeys 快捷键说明 (Ctrl+Alt+K)`，点击或按 `Ctrl+Alt+K` 打开快捷键说明；其他键直接按即可。
+1. 下载本仓库（`git clone` 或页面右上角 **Code → Download ZIP** 并解压）。
+2. 将 `ExcalidrawKeys` 整个文件夹复制到 Xournal++ 插件目录，任选其一：
+   - **Windows 用户级（推荐）**：`%LOCALAPPDATA%\xournalpp\plugins\ExcalidrawKeys\`
+   - **Windows 安装级**：`C:\Program Files\Xournal++\share\xournalpp\plugins\ExcalidrawKeys\`（需要管理员权限）
+   - **Linux 用户级**：`~/.config/xournalpp/plugins/ExcalidrawKeys/`
 
-> 修改 `main.lua` 后需要**完全重启** Xournal++ 才会重新加载。
+   正确结构为 `plugins/ExcalidrawKeys/plugin.ini` 与 `plugins/ExcalidrawKeys/main.lua`，**不要多套一层文件夹**。PowerShell 示例：
+
+   ```powershell
+   New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\xournalpp\plugins" | Out-Null
+   Copy-Item -Recurse .\ExcalidrawKeys "$env:LOCALAPPDATA\xournalpp\plugins\"
+   ```
+
+3. **完全退出并重新启动 Xournal++**。
+4. 打开「插件 → 插件管理器」，确认 `ExcalidrawKeys` 已启用（首次安装默认启用）。
+5. 按 `Ctrl+Alt+K`，能弹出快捷键说明即安装成功；之后所有快捷键直接按即可。
+
+> 更新插件或修改 `main.lua` 后，必须**完全退出** Xournal++ 再启动才会重新加载。
+
+### 卸载
+
+删除 `plugins/ExcalidrawKeys` 文件夹并重启 Xournal++ 即可，不会留下其他文件。
+
+## 使用细节
+
+### 按住 `Space` 临时抓手
+
+画布原本用 `Space` 翻页。插件在捕获阶段先拦截 `Space`：按下时记住当前工具（含矩形 / 椭圆等图形子模式）并切到抓手，松开（键盘抬起事件）后恢复；按住期间产生的自动重复按键也会被消费，不会触发翻页。若松开时窗口恰好失去焦点、没收到抬起事件，按一次 `H` 或任意工具键即可复位。
+
+### `H` / `K` / `L` 与数字键
+
+Xournal++ 画布自带的按键处理会消费 `h`/`j`/`k`/`l`（平移画布）和 `0-9`（切换颜色），普通全局加速键抢不到。插件在主窗口挂载捕获阶段（CAPTURE）的 `GtkEventControllerKey`，仅当焦点在画布且没有按住 `Ctrl`/`Alt`/`Win` 时，先于画布处理这些键并直接调用工具回调，同时拦截事件。`Shift+H/K/L` 同样可用。
+
+### 文字工具与文字输入
+
+Xournal++ 的文字是在画布上内联编辑的（焦点仍在画布），因此插件用画布上的鼠标按下事件来区分两种情况：
+
+- **仅选中文字工具、尚未点击画布**：所有快捷键照常可用（包括数字、`H`/`K`/`L`、`Space` 按住平移）。
+- **点击画布、出现文字光标（正在编辑文本）**：数字、字母、`Space`、`h`/`k`/`l` 都作为文字输入，不再触发工具切换或平移；按 `Esc` 结束编辑（或点击其他工具）后快捷键立即恢复。用选择工具双击已有文字进入编辑时同样如此。
+- 搜索框、对话框等原生输入焦点中的按键，仍由输入控件优先处理。
+
+### 橡皮擦与菜单
+
+- `E` / `0` 会把橡皮擦切换为「整笔删除」模式，更接近 Excalidraw 的整元素擦除。
+- 除快捷键说明外，所有快捷键都注册为 GtkApplication 动作与加速键（`excalidraw-*`），不会在「插件」菜单中生成一长串条目。
+
+### 与 Excalidraw 的差异
+
+| 差异项 | 说明 |
+| --- | --- |
+| `D` / `3` 菱形 | Xournal++ 没有菱形工具，映射为最接近的「图形识别 Shape Recognizer」 |
+| Frame（`F`）、锁定（`Q`）、编组（`Ctrl+G`）、复制副本（`Ctrl+D`）、水平 / 垂直翻转、适应窗口（`Shift+1`）、链接（`Ctrl+K`） | Xournal++ 没有对应动作或插件接口，未实现 |
+
+## 常见问题
+
+**按了快捷键没反应，还是 Xournal++ 原生行为？**
+确认已完全退出并重启 Xournal++；确认插件管理器中 `ExcalidrawKeys` 已启用；确认焦点在画布上且没有按住 `Ctrl` / `Alt` / `Win`。
+
+**松开 `Space` 后还停在抓手？**
+可能是松开时窗口失去焦点、没有收到键盘抬起事件。按一次 `H` 或任意工具键即可复位。
+
+**文字工具激活时数字键不切工具？**
+此时文字框已打开，数字属于输入内容。按 `Esc` 结束文字编辑，或点击工具栏其他工具后再使用数字键。
+
+**插件菜单里没有快捷键说明项？**
+检查目录层级是否为 `plugins/ExcalidrawKeys/plugin.ini`，不要多套一层文件夹；确认插件管理器中能看到 `ExcalidrawKeys`。
+
+**找不到插件目录？**
+`%LOCALAPPDATA%\xournalpp\plugins\` 默认可能不存在，手动创建即可（见上方 PowerShell 示例）。
 
 ## 自定义
 
 编辑 `ExcalidrawKeys/main.lua`：
 
-- 键位集中在 `initUi()` 中的 `SHORTCUTS` 表里定义：每个条目的动作名、回调名、加速键与回退菜单标签；
-- 会被画布原生消费的键（`H`/`K`/`L`/`0-9`）另在 `VIEW_KEY_CALLBACKS` 表中映射到同一个工具回调，由捕获阶段控制器触发；
-- 默认通过 LuaGObject 把快捷键注册成 `Gtk.Application` 动作 + 加速键（`app.excalidraw-*`），不会生成菜单项；若当前环境无法使用 LuaGObject，则自动回退为 `app.registerUi` 菜单项注册，保证快捷键仍可用；
-- 每个回调（如 `toolRect`）内部调用 `app.uiAction({action="ACTION_..."})` 或辅助函数 `choosePenShape` / `chooseTool` 切换工具；
+- **键位**：集中在 `initUi()` 上方的 `SHORTCUTS` 表中，每个条目定义动作名、回调名、加速键与回退菜单标签；
+- **画布拦截键**：会被画布原生消费的键（`H`/`K`/`L`/`0-9`）在 `VIEW_KEY_CALLBACKS` 表中映射到同一个工具回调，由捕获阶段控制器触发；
+- **注册方式**：默认通过 LuaGObject 注册为 `Gtk.Application` 动作 + 加速键，不生成菜单项；若当前环境无法使用 LuaGObject，会自动回退为 `app.registerUi` 菜单项注册，快捷键仍可用；
+- **工具切换**：每个回调（如 `toolRect`）内部调用 `app.uiAction({action="ACTION_..."})` 或辅助函数 `choosePenShape` / `chooseTool`；
 - 所有 `ACTION_*` 名称均来自 Xournal++ 1.3.8 的 `ActionBackwardCompatibilityLayer`。
 
-## License
+## 项目结构
 
-[MIT](./LICENSE)。基于 MIT 许可的原项目修改分发，请保留原作者版权声明与许可文本。
+```text
+xournalpp-excalidraw-keybinds/
+├── ExcalidrawKeys/
+│   ├── main.lua      # 插件实现（快捷键、拦截器、回调）
+│   └── plugin.ini    # 插件元信息（名称、版本、入口文件）
+├── LICENSE           # MIT（原作者 Aditya K）
+├── README.md         # 中文说明
+└── README_EN.md      # English README
+```
+
+## 致谢与许可
+
+- 原项目：[AdityaDotEnv/xournalpp-excalidraw-keybinds](https://github.com/AdityaDotEnv/xournalpp-excalidraw-keybinds)（作者 **Aditya K**）
+- 本项目以 [MIT 许可证](./LICENSE) 发布，原 LICENSE 完整保留在仓库根目录。
+- 基于 MIT 许可修改分发，请保留原作者版权声明与许可文本。本仓库的修改部分同样以 MIT 发布。
