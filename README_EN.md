@@ -6,12 +6,7 @@ Bring [Excalidraw](https://excalidraw.com/)-style keyboard shortcuts to [Xournal
 
 This plugin is an enhanced version of [AdityaDotEnv/xournalpp-excalidraw-keybinds](https://github.com/AdityaDotEnv/xournalpp-excalidraw-keybinds) (original author **Aditya K**, MIT License). The original license is preserved as-is.
 
-This repository ships two **independent** Xournal++ plugins that can be installed separately:
-
-| Plugin | What it does |
-| --- | --- |
-| **ExcalidrawKeys** (main part of this README) | Excalidraw-style shortcuts: letter/number tool keys, hold-`Space` temporary Hand, canvas-level key interception, etc. |
-| **PdfTranslate** (see the PdfTranslate section below) | Adds a "译" button to the PDF text selection popup; MyMemory or LLM translation with preview, custom style and selectable placement |
+> The PDF text translation plugin **PdfTranslate** now lives in its own repository: [jiabin1107/xournalpp-pdf-translate](https://gitee.com/jiabin1107/xournalpp-pdf-translate).
 
 | Item | Details |
 | --- | --- |
@@ -161,78 +156,10 @@ xournalpp-excalidraw-keybinds/
 ├── ExcalidrawKeys/
 │   ├── main.lua          # Shortcut plugin (shortcuts, interceptor, callbacks)
 │   └── plugin.ini        # Plugin metadata (name, version, entry file)
-├── PdfTranslate/
-│   ├── main.lua          # PDF text translation plugin (button injection, selection mapping, translation, insertion)
-│   ├── plugin.ini        # Plugin metadata
-│   └── config.example.lua# Optional config example (copy to config.lua to use)
-├── .gitignore            # Ignores local config.lua
 ├── LICENSE               # MIT (original author Aditya K)
 ├── README.md             # 中文说明
 └── README_EN.md          # English README
 ```
-
-## PdfTranslate (PDF text translation)
-
-Independent plugin in `PdfTranslate/` (version `0.2.3`), **not required to be used together with ExcalidrawKeys** (without ExcalidrawKeys it still works — just pick the PDF text selection tool from the toolbar instead of pressing `W`).
-
-### Features
-
-- Appends a full-width **"译"** (Translate) button to the bottom of Xournal++'s built-in **PDF text selection popup** (Copy / Highlight / Underline / Strikethrough / Toggle linear vs. rectangular selection);
-- **Two translation engines**: free MyMemory (no key) or an **OpenAI-compatible LLM API** (DeepSeek, OpenAI, SiliconFlow, Qwen, ...), configured from the plugin menu (Base URL / model / API key);
-- **Optional insertion**: by default the translation is inserted directly; with "auto insert" off a preview appears first and you choose **Insert into page / Copy / Close**;
-- **Selectable position**: default **below the selected text** (left-aligned with the selection); optionally the **page left margin** (still vertically below the selection). **The left margin only applies in "Page left margin" mode**; in "Below selection" mode the position follows the selection's left edge and the right margin;
-- **Full style customisation**: font (installed families), size and colour (`#RRGGBB`), or follow the Text tool style with one click;
-- A single plugin menu entry, **"PdfTranslate: Settings & Help..."**: the settings dialog includes a **Help / Hide help** button that expands or collapses the built-in usage notes;
-- Direction is detected automatically: English → target language (Simplified Chinese by default), or Chinese → English when the selected text already contains Chinese and the target is Chinese;
-- The whole translation is one undo group (`Ctrl+Z` once).
-
-### Usage
-
-1. On a page with a PDF background, pick the **Select Linear PDF Text** tool (press `W` if ExcalidrawKeys is installed, or use the toolbar tool) and drag-select the text;
-2. Click the **"译"** button at the bottom of the popup;
-3. After a second or two the translation appears below the selected text. If auto insert is off, preview first and decide whether to insert.
-
-### LLM settings (plugin menu)
-
-1. Open **Plugins -> PdfTranslate: Settings & Help...** (the **Help** button at the bottom expands the built-in usage notes);
-2. Choose **LLM (OpenAI-compatible)** as the engine and fill in:
-   - **Base URL**: default `https://api.deepseek.com/v1` (the plugin appends `/chat/completions`; a full endpoint works too);
-   - **Model**: default `deepseek-chat`;
-   - **API key**: masked entry with a "Show" checkbox;
-   - **Target language**: default `zh-CN`, e.g. `en`, `ja`;
-3. Optionally click **Test connection** — the returned translation or the error is shown inside the dialog;
-4. Adjust "auto insert", position and style as needed, then click **Save** — applied immediately, no restart required.
-
-> **API key security**: the key is stored only in the local `PdfTranslate/preferences.lua` (plain text, ignored by `.gitignore`, never committed). Requests pass the key through a temporary curl config file, so it does not appear on the process command line, and the file is deleted when the request finishes. Its path is shown in the dialog and help.
-
-### Installation
-
-Copy the whole `PdfTranslate` folder into the plugins directory (next to `ExcalidrawKeys` if installed). Expected layout: `plugins/PdfTranslate/plugin.ini` and `plugins/PdfTranslate/main.lua`.
-
-```powershell
-New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\xournalpp\plugins" | Out-Null
-Copy-Item -Recurse .\PdfTranslate "$env:LOCALAPPDATA\xournalpp\plugins\"
-```
-
-Then **fully quit and restart Xournal++**, and make sure `PdfTranslate` is enabled in **Plugins -> Plugin Manager**.
-
-### Configuration precedence
-
-`defaults -> config.lua (hand-written, optional) -> preferences.lua (written by the settings dialog, highest priority)`.
-
-- Prefer the settings dialog: it writes `preferences.lua` and never rewrites your `config.lua`;
-- Both files are ignored by `.gitignore`;
-- Field reference: `PdfTranslate/config.example.lua` (`provider`, `llmBaseUrl`, `llmModel`, `llmApiKey`, `autoInsert`, `positionMode`, `fontName`/`fontSize`/`color`, ...).
-
-### Notes & limitations
-
-- **MyMemory**: free key-less public API (unofficial), about 5000 characters/day anonymously, max ~500 bytes per request (chunked by sentences); quota errors or failures show a dialog and leave the document untouched;
-- **LLM**: the whole selection is sent in one request; if it exceeds `llmMaxInputChars` (12000 by default) you are asked to select a shorter passage — it is never silently truncated. API errors (invalid key, insufficient balance, ...) are shown with the returned message;
-- **How the selected text is obtained**: Xournal++ does not expose the PDF selection's text or bounds to plugins, so the plugin triggers the popup's own Copy button and reads the clipboard. Clicking "译" therefore **closes the popup and clears the selection** (expected side effect);
-- **Layout**: text elements are single-line, so the translation is wrapped and inserted as several annotations; Xournal++ text has no bold/italic, and the dialog does not offer them;
-- **Requires a page with a PDF background**; encrypted PDFs are not supported;
-- **Position mapping**: selection-to-page conversion replicates `Layout::layoutPages()` of Xournal++ 1.3.8 and supports the default single-column / grid layouts; paired pages or unlimited scrolling may be off;
-- **Version dependency**: relies on Xournal++ 1.3.8 widget names (`pdfFloatingToolGrid`, ...), `app.addTexts` and `Gtk.Dialog`; only **Windows 11 + Xournal++ 1.3.8** has been tested.
 
 ## Credits & License
 
