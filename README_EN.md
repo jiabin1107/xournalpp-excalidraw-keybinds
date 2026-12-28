@@ -2,13 +2,13 @@
 
 [简体中文](./README.md) | **English**
 
-Bring [Excalidraw](https://excalidraw.com/)-style keyboard shortcuts to [Xournal++](https://xournalpp.github.io/): letter and number tool keys, hold-`Space` temporary Hand, canvas-level key interception, and a clean plugin menu.
+Bring [Excalidraw](https://excalidraw.com/)-style keyboard shortcuts to [Xournal++](https://xournalpp.github.io/): letter and number tool keys, hold-`Space` temporary Hand, hold-`Ctrl` temporary Select Object, canvas-level key interception, and a single plugin menu entry.
 
 This plugin is an enhanced version of [AdityaDotEnv/xournalpp-excalidraw-keybinds](https://github.com/AdityaDotEnv/xournalpp-excalidraw-keybinds) (original author **Aditya K**, MIT License). The original license is preserved as-is.
 
 | Item | Details |
 | --- | --- |
-| Plugin version | `2.7` |
+| Plugin version | `2.8` |
 | Tested with | Xournal++ `1.3.8` (uses bundled Lua 5.5 + LuaGObject) |
 | Tested environment | **Windows 11 only**; Linux / macOS and other versions are untested |
 | License | [MIT](./LICENSE) |
@@ -19,9 +19,11 @@ This plugin is an enhanced version of [AdityaDotEnv/xournalpp-excalidraw-keybind
 
 - **Full tool key set**: letter keys and number keys as aliases, matching Excalidraw (`V`/`1` Select, `R`/`2` Rectangle, `O`/`4` Ellipse, ...).
 - **Hold `Space` for temporary Hand**: hold to pan, release to return to the previous tool (including shape sub-modes such as Rectangle/Ellipse); page scrolling is suppressed while held.
+- **Hold `Ctrl` for temporary Select Object (Photoshop-style)**: hold to switch to Select Object and click or drag objects; releasing returns to the previous tool (including pen shape sub-modes) and **keeps the selected objects selected**.
 - **Canvas key interception**: `H`, `K`, `L` and digit keys are normally consumed by the canvas (panning / color switching). The plugin intercepts them in the capture phase so tool shortcuts work as expected.
 - **No text input conflicts**: keys are passed to the text editor only while a text box is actually open and being edited; with just the Text tool selected, shortcuts still work.
-- **Clean menu**: apart from the `Ctrl+Alt+K` shortcut reference, nothing is added to the Plugins menu.
+- **Single menu entry**: the Plugins menu contains only **"ExcalidrawKeys: Settings & Help..."** (`Ctrl+Alt+K`); the window shows the settings on top and the shortcut reference below.
+- **Configurable**: toggle the single-key tool shortcuts, the hold-`Ctrl` / hold-`Space` behaviour, and whether `Ctrl` switches to Select Object or Select Rectangle — changes apply immediately.
 - **Follows the UI language**: the plugin menu entry and shortcut reference dialog follow Xournal++'s UI language — Chinese for a Chinese UI, English otherwise.
 - **Customizable**: all bindings live in the `SHORTCUTS` table in `main.lua` — changing a key is a one-line edit.
 
@@ -45,6 +47,7 @@ This plugin is an enhanced version of [AdityaDotEnv/xournalpp-excalidraw-keybind
 | `E` / `0` | Eraser (delete whole stroke) | Eraser tool + Delete Stroke mode |
 | `H` | Hand (press again to restore previous tool) | Hand tool |
 | `Space` (hold) | Temporarily switch to Hand; release restores the previous tool | Hand tool (temporary) |
+| `Ctrl` (hold) | Temporarily switch to Select Object; release restores the previous tool and keeps the selection | Select Object tool (temporary) |
 | `K` | Laser pointer | Laser pointer (pen) |
 | `W` | Select Linear PDF Text | Select Linear PDF Text (PDF background pages only; selects PDF text line by line to copy / highlight / underline / strike through) |
 
@@ -59,7 +62,7 @@ This plugin is an enhanced version of [AdityaDotEnv/xournalpp-excalidraw-keybind
 | `Ctrl+Plus` / `Ctrl+Minus` | Zoom in / out (built into Xournal++) |
 | `Ctrl+X` / `Ctrl+C` / `Ctrl+V` | Cut / Copy / Paste (built into Xournal++) |
 | `Ctrl+S` | Save (built into Xournal++) |
-| `Ctrl+Alt+K` | Open the shortcut reference dialog (the only Plugins menu entry) |
+| `Ctrl+Alt+K` | Open the "Settings & Help" window (the only Plugins menu entry) |
 
 ## Installation
 
@@ -78,7 +81,7 @@ This plugin is an enhanced version of [AdityaDotEnv/xournalpp-excalidraw-keybind
 
 3. **Fully quit and restart Xournal++.**
 4. Open **Plugins → Plugin Manager** and make sure `ExcalidrawKeys` is enabled (enabled by default on first install).
-5. Press `Ctrl+Alt+K`. If the shortcut reference dialog appears, the plugin is working — all other shortcuts are ready to use.
+5. Press `Ctrl+Alt+K`. If the "Settings & Help" window appears, the plugin is working — all other shortcuts are ready to use.
 
 > After updating the plugin or editing `main.lua`, you must **fully quit** Xournal++ and start it again to reload it.
 
@@ -91,6 +94,25 @@ Delete the `plugins/ExcalidrawKeys` folder and restart Xournal++. No other files
 ### Hold `Space` for temporary Hand
 
 Xournal++ uses `Space` to scroll pages by default. The plugin intercepts `Space` in the capture phase: on press it saves the current tool (including shape sub-modes such as Rectangle/Ellipse) and switches to Hand; on key release it restores the saved tool. Auto-repeat presses while held are consumed as well, so no page scrolling occurs. If the window loses focus before the release event arrives, press `H` or any tool key once to reset.
+
+### Hold `Ctrl` for temporary Select Object (Photoshop-style)
+
+Like holding `Ctrl` in Photoshop to borrow the Move tool: on press the plugin saves the current tool and every pen shape flag, then switches to Select Object so you can click or drag objects. On release it restores the previous tool and shape state, and **re-adds the objects selected while `Ctrl` was held** to the selection, so the selection is not lost.
+
+- `Ctrl` itself is never consumed, so `Ctrl+Z` / `Ctrl+C` / `Ctrl+S` / `Ctrl+0` and other native shortcuts keep working;
+- Nothing is switched while the canvas is not focused or a text box is being edited, so typing and `Ctrl+C` / `Ctrl+V` are unaffected;
+- If Select was already the active tool, releasing `Ctrl` keeps it; if the tool was changed from the toolbar while `Ctrl` was held, that newer choice is respected.
+
+### Settings
+
+The window opened by **"ExcalidrawKeys: Settings & Help..."** (or `Ctrl+Alt+K`) lets you configure:
+
+- Enable the letter / number single-key tool shortcuts (turning them off also clears their accelerators; `Ctrl+A` / `Delete` / `Ctrl+0` are kept);
+- Hold `Ctrl` to temporarily switch to a select tool (master switch);
+- The tool used while `Ctrl` is held: Select Object (default, Photoshop-style) or Select Rectangle;
+- Hold `Space` to temporarily switch to Hand.
+
+Settings are stored in `ExcalidrawKeys/preferences.lua` next to the plugin (local only, ignored by `.gitignore`) and apply **immediately**. Priority: defaults → `config.lua` (optional, hand-written) → `preferences.lua` (written by the dialog, highest).
 
 ### `H` / `K` / `L` and digit keys
 
@@ -107,7 +129,7 @@ Xournal++ edits text inline on the canvas (keyboard focus stays on the canvas), 
 ### Eraser and menu
 
 - `E` / `0` switches the Eraser to "Delete Stroke" mode, closer to Excalidraw's whole-element erase.
-- Except for the shortcut reference, all shortcuts are registered as GtkApplication actions with accelerators (`excalidraw-*`), so the Plugins menu doesn't get cluttered with entries.
+- Except for "Settings & Help", all shortcuts are registered as GtkApplication actions with accelerators (`excalidraw-*`), so the Plugins menu doesn't get cluttered with entries.
 
 ### Differences from Excalidraw
 
@@ -127,7 +149,7 @@ The window may have lost focus before the key-release event arrived. Press `H` o
 **Digit keys don't switch tools while the Text tool is active?**
 A text box is open and the digits are being typed as text. Press `Esc` to finish editing, or click another tool in the toolbar, then use digit keys.
 
-**No shortcut reference entry in the Plugins menu?**
+**No "Settings & Help" entry in the Plugins menu?**
 Check that the path is `plugins/ExcalidrawKeys/plugin.ini` with no extra nested folder, and that `ExcalidrawKeys` shows up in the Plugin Manager.
 
 **Plugins directory doesn't exist?**
@@ -152,8 +174,9 @@ Edit `ExcalidrawKeys/main.lua`:
 ```text
 xournalpp-excalidraw-keybinds/
 ├── ExcalidrawKeys/
-│   ├── main.lua          # Shortcut plugin (shortcuts, interceptor, callbacks)
+│   ├── main.lua          # Shortcut plugin (shortcuts, interceptor, settings window, callbacks)
 │   └── plugin.ini        # Plugin metadata (name, version, entry file)
+├── .gitignore            # Ignores local ExcalidrawKeys/preferences.lua and config.lua
 ├── LICENSE               # MIT (original author Aditya K)
 ├── README.md             # 中文说明
 └── README_EN.md          # English README
